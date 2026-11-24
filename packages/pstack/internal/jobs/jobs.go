@@ -28,8 +28,8 @@
 //   - pump moves `queued` → `running` when that stack has nothing running and a global slot is
 //     free, in acceptance order across stacks. It runs inline at the end of Start, so the common
 //     case (an idle stack, a free slot) still returns a 202 that says `running`.
-//   - run moves `running` → `ok`/`failed`/`leaked`/`cancelled`, then frees the stack and the slot
-//     and pumps.
+//   - run moves `running` → `ok`/`failed`/`leaked`/`cancelled` and frees the stack and the slot in
+//     ONE critical section, after the last transcript line is written; then it pumps.
 //   - Start on a stack that ALREADY has a queued job supersedes the old one. Depth is one, always:
 //     five rapid pushes to a PR run the first deploy and then exactly one more, carrying the newest
 //     spec. The middle three are dead the moment a newer one arrives — but they were handed out as
@@ -715,14 +715,22 @@ func (r *Registry) run(e *entry) {
 		outcome, err = work(e.buf, e.ctx)
 	}()
 
-	// ── 1. record the outcome (under mu) ──
+	// ── 1. decide the outcome (under mu), without publishing it ──
 	r.mu.Lock()
 	job := e.job
 	// Read under mu, WITH the record it decides: a cancel landing between the work returning and
 	// this lock sets CancelledBy, and reading ctx.Err() outside would miss it and file the job as
-	// `ok` while the record says who stopped it. After this point the state is terminal and both
-	// Cancel and clearStackLocked refuse it, so the two can no longer disagree.
+	// `ok` while the record says who stopped it. Clearing e.cancel makes both Cancel and
+	// clearStackLocked refuse the job from here on, so the two can no longer disagree.
+	//
+	// The record still says `running` until section 3. A terminal state published here would be
+	// read by a poller, a stream or a PUT before the last transcript line is written and before the
+	// stack is free, and all three take "terminal" to mean "over".
 	cancelled := e.ctx.Err() != nil
+	e.cancel = nil
+	var state State
+	var result *stack.Outcome
+	var crashed *string
 	if err == nil {
 		o := outcome
 		o.Steps = make([]stack.StepResult, len(outcome.Steps))
@@ -739,33 +747,30 @@ func (r *Registry) run(e *entry) {
 		for k, v := range outcome.Outputs {
 			o.Outputs[k] = scrub(v)
 		}
-		job.Outcome = &o
+		result = &o
 		// Cancellation wins over the outcome it produced: a stopped run reports non-ok steps by
 		// construction, and calling that `failed` would say the work was attempted and failed.
 		switch {
 		case cancelled:
-			job.State = Cancelled
+			state = Cancelled
 		case outcome.Leaked():
-			job.State = Leaked
+			state = Leaked
 		case outcome.OK:
-			job.State = OK
+			state = OK
 		default:
-			job.State = Failed
+			state = Failed
 		}
 	} else {
 		if cancelled {
-			job.State = Cancelled
+			state = Cancelled
 		} else {
-			job.State = Failed
+			state = Failed
 		}
 		msg := scrub(err.Error())
-		job.Error = &msg
+		crashed = &msg
 	}
 	ended := time.Now().UnixMilli()
-	job.EndedAt = &ended
-	crashed := job.Error
 	cancelledBy := job.CancelledBy
-	state := job.State
 	r.mu.Unlock()
 
 	// ── 2. the sink lines (the buffer re-enters the registry to fan out) ──
@@ -782,13 +787,16 @@ func (r *Registry) run(e *entry) {
 		e.buf.Emit(log.Error, "cancelled by "+by+" — whatever ran before this point was NOT undone. Run verify to see what exists.")
 	}
 
-	// ── 3. release the stack and the global slot (under mu) ──
+	// ── 3. publish the terminal record AND release the stack and the global slot (under mu) ──
 	r.mu.Lock()
+	job.Outcome = result
+	job.Error = crashed
+	job.State = state
+	job.EndedAt = &ended
 	if r.live[job.Stack] == e {
 		delete(r.live, job.Stack)
 	}
 	r.inFlight--
-	e.cancel = nil
 	snapshot := r.copyLocked(e)
 	r.mu.Unlock()
 	// Whoever was waiting for that slot or that stack goes now — deferred so it happens after the

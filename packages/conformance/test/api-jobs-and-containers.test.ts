@@ -343,7 +343,7 @@ describe('the per-stack queue, the global cap, and cancelling a stack', () => {
     return j;
   };
 
-  /** `busy` is running || queued || held, and it clears one beat AFTER the job record goes terminal. */
+  /** `busy` is running || queued || held. A job that never ran frees its stack a beat after its record ends. */
   const idle = async (s: Booted, id: string) => {
     const d = await until(
       async () => (await (await fetch(`${s.base}/api/deployments/${id}`, { headers: s.H })).json()) as { busy: boolean | null },
@@ -428,19 +428,26 @@ describe('the per-stack queue, the global cap, and cancelling a stack', () => {
     // A teardown queued behind a deploy is the shape of an incident: the operator asked for the
     // stack to be gone and watches a build they no longer want finish first.
     const s = await boot('preempt');
+    // Absolute: a submitted spec's hooks run with cwd set to the deployment's own directory.
+    const marker = `${tmpd('preempt')}-ran`;
     try {
-      await put(s, 'd', spec('qpreempt', { up: 'sleep 20', down: 'true' }));
+      // `exec`, so the SIGTERM a cancel sends to the shell lands on the sleep itself.
+      await put(s, 'd', spec('qpreempt', { up: `touch ${marker}; exec sleep 20`, down: 'true' }));
       const up = await start(s, 'd', 'up');
+      // The hook is running before anything preempts it: a `down` that lands before the shell
+      // exists cancels nothing that was ever going to take 20 seconds.
+      expect(await until(async () => existsSync(marker), Boolean, 30_000)).toBe(true);
       const behind = await start(s, 'd', 'verify');
       expect(`${up.state}/${behind.state}`).toBe('running/queued');
 
       const at = Date.now();
+      // Its stub state is NOT asserted: `queued` until the cancelled `up`'s shell returns, `running`
+      // after, and which of the two the 202 caught is a race. The ordering below is the guarantee.
       const down = await start(s, 'd', 'down', { verify: false });
-      // `queued`, and that is correct: the teardown takes the stack the instant the cancelled
-      // `up`'s shell returns and not one moment before. Two jobs on one stack never happens.
-      expect(down.state).toBe('queued');
 
-      const killed = await settle(s, up.id);
+      // Waits for the line, not just the state, so the assertion on it never depends on which poll
+      // happened to land first.
+      const killed = await until(() => rec(s, up.id), (j) => over(j.state) && said(j, 'NOT undone'), 30_000);
       expect(killed.state).toBe('cancelled');
       expect(killed.cancelledBy).toBe('a down for this stack');
       // The line that stops an operator believing a preempted deploy rolled itself back. It reaches
@@ -455,10 +462,14 @@ describe('the per-stack queue, the global cap, and cancelling a stack', () => {
       expect(said(dropped, 'before it started — nothing ran, so there is nothing to undo')).toBe(true);
       expect(said(dropped, 'NOT undone')).toBe(false);
 
-      expect((await settle(s, down.id)).state).toBe('ok');
+      const torn = await settle(s, down.id);
+      expect(torn.state).toBe('ok');
+      // Two jobs on one stack never happens: the teardown did not begin until the `up` was over.
+      expect(torn.startedAt! >= killed.endedAt!).toBe(true);
       // `sleep 20` was the hook that was running. Waiting for it is what queueing would look like.
       expect(Date.now() - at).toBeLessThan(15_000);
     } finally {
+      rmSync(marker, { force: true });
       await s.stop();
     }
   }, 60_000);

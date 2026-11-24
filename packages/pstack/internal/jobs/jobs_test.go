@@ -36,15 +36,13 @@ func blockWork(release <-chan struct{}) Work {
 
 // waitDone blocks until the job has finished AND the registry has let go of its stack.
 //
-// The state alone is the wrong signal, and this is not theoretical — it is a CI failure. `run`
-// runs in FOUR critical sections: section 1 assigns the terminal state and unlocks, and section 3
-// releases the stack and the global slot. Between them `r.Get` reports the job done while the next
-// job for that stack has not been dispatched. A loop that starts a job, waits for it, and starts
-// the next one — which is exactly what the eviction test does — then races on a loaded runner and
-// never on an unloaded laptop.
+// `run` publishes the terminal state and releases the stack and the global slot in ONE critical
+// section (section 3), so for a job that ran these are the same instant. They were once two
+// sections apart, and that was a CI failure: `r.Get` reported the job done while its stack was
+// still held. TestTerminalRecordIsCompleteAndItsStackFree pins the fix; this checks both anyway.
 //
-// So this waits for both. Only for a job whose stack has nothing else outstanding; use waitTerminal
-// for one that was superseded or cancelled out from under a busy stack.
+// Only for a job whose stack has nothing else outstanding; use waitTerminal for one that was
+// superseded or cancelled out from under a busy stack.
 //
 // The bus event is later still (section 5): assertions about events use waitEvents, never this.
 func waitDone(t *testing.T, r *Registry, id string) Job {
@@ -473,6 +471,56 @@ ended:
 	}
 }
 
+// A terminal record is complete: its last transcript line is in it and its stack is free. A client
+// that stops polling at the first terminal state, an SSE stream that opens then, and a PUT or DELETE
+// sent the moment the job is over all depend on that, and none of them can wait "one more beat".
+//
+// negative control: in run, assign `job.State = state` in section 1 again, before the sink lines →
+// the record reads `cancelled` while its own last line is still being delivered.
+func TestTerminalRecordIsCompleteAndItsStackFree(t *testing.T) {
+	r := New(events.New(), 0)
+	work := func(sink log.Sink, ctx context.Context) (stack.Outcome, error) {
+		<-ctx.Done()
+		return stack.Outcome{Steps: []stack.StepResult{}, Outputs: map[string]string{}}, nil
+	}
+	j, _ := r.Start("s", Up, work, nil)
+	// The record as it reads WHILE the last line is being delivered — fanout runs outside mu, so a
+	// subscriber may read the registry.
+	during := make(chan Job, 1)
+	_, _, off, ok := r.Subscribe(j.ID, func(e log.Event) {
+		if strings.Contains(e.Message, "cancelled by") {
+			got, _ := r.Get(j.ID)
+			during <- got
+		}
+	})
+	if !ok {
+		t.Fatal("subscribe refused")
+	}
+	defer off()
+	if !r.Cancel(j.ID, "alice") {
+		t.Fatal("cancel refused")
+	}
+	select {
+	case got := <-during:
+		if got.State != Running || got.EndedAt != nil {
+			t.Fatalf("record was already terminal (%s) before its last line was written", got.State)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the cancel line never reached the subscriber")
+	}
+	// The FIRST terminal read, and no waiting after it: that read is the claim.
+	done := waitTerminal(t, r, j.ID)
+	if done.State != Cancelled || done.EndedAt == nil || done.Outcome == nil {
+		t.Fatalf("record %+v", done)
+	}
+	if last := done.Log[len(done.Log)-1]; !strings.Contains(last.Message, "cancelled by alice") {
+		t.Fatalf("terminal record without its last line: %+v", last)
+	}
+	if r.IsBusy("s") {
+		t.Fatal("terminal record, stack still held")
+	}
+}
+
 // ── the queue ───────────────────────────────────────────────────────────────────────────────────
 
 // negative control: drop the `if old := r.queue[stackName]` block in Start → two jobs sit in the
@@ -833,8 +881,7 @@ func TestCancelStackShapes(t *testing.T) {
 			t.Fatalf("cancelledBy %v", got.CancelledBy)
 		}
 		close(release)
-		// waitDone, not a bare IsBusy: the terminal state is assigned in section 1 and the stack
-		// released in section 3, and this test is not allowed to guess which one has happened.
+		// waitDone, not a bare IsBusy: the job has to be over before "not busy" means anything.
 		waitDone(t, r, run.ID)
 	})
 
