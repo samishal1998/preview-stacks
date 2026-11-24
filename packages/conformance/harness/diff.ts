@@ -182,3 +182,16 @@ export function compare(a: Step[], b: Step[], skip: Set<number> = new Set()): { 
   }
   return skipped.length ? { index: -1, skipped } : null;
 }
+
+/**
+ * The two strings cut around the first character where they part, so a difference deep inside a
+ * long step (the docker argv list) is in what gets printed. A fixed prefix of each prints the same
+ * line twice.
+ */
+export function firstDiffWindow(a: string, b: string, before = 200, after = 400): { at: number; a: string; b: string } {
+  let at = 0;
+  while (at < a.length && at < b.length && a[at] === b[at]) at++;
+  const from = Math.max(0, at - before);
+  const cut = (s: string) => (from > 0 ? '…' : '') + s.slice(from, at + after);
+  return { at, a: cut(a), b: cut(b) };
+}

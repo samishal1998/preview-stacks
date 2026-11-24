@@ -1,9 +1,10 @@
 {
   "go": {
+    "scripts/gates.test.ts": 4,
     "test/api-auth.test.ts": 11,
     "test/api-config.test.ts": 7,
     "test/api-control.test.ts": 3,
-    "test/api-custom-routes.test.ts": 8,
+    "test/api-custom-routes.test.ts": 9,
     "test/api-domains.test.ts": 3,
     "test/api-forward.test.ts": 1,
     "test/api-grafana.test.ts": 4,
@@ -23,7 +24,7 @@
     "test/api-sso.test.ts": 17,
     "test/api-stats.test.ts": 3,
     "test/api-teardown-forget.test.ts": 4,
-    "test/api-terminal-and-readiness.test.ts": 10,
+    "test/api-terminal-and-readiness.test.ts": 11,
     "test/api-tls.test.ts": 3,
     "test/api-webhooks-delivery.test.ts": 19,
     "test/api-webhooks-registration.test.ts": 6,

@@ -19,8 +19,10 @@
         "src/**",
         "ui/**",
         "templates/**",
+        "api/**",
+        "internal/**",
         "package.json",
-        "tsconfig.json",
+        "tsconfig*.json",
         "**/*.go",
         "assets.go"
       ]
@@ -34,6 +36,20 @@
     "test": {
       "dependsOn": [
         "^build"
+      ],
+      "outputs": [],
+      "env": [
+        "PSTACK_DATA",
+        "TMPDIR",
+        "PSTACK_IMPL",
+        "PSTACK_BIN",
+        "PSTACK_VERBOSE"
+      ]
+    },
+    "@samyx/preview-stacks-conformance#test": {
+      "dependsOn": [
+        "^build",
+        "@samyx/preview-stacks#test"
       ],
       "outputs": [],
       "env": [

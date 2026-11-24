@@ -9,11 +9,12 @@
  *
  * This is the tool that graded the Go port against the TypeScript reference step for step until
  * the two were byte-identical (docs/port-status.md). On the first differing step of a scenario,
- * both records are printed and both full traces are written to .diff/<scenario>.{a,b}.json.
+ * both records are printed from just before the character where they part, and both full traces
+ * are written to .diff/<scenario>.{a,b}.json.
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { KNOWN_DEVIATIONS, compare, type Step } from '../harness/diff.ts';
+import { KNOWN_DEVIATIONS, compare, firstDiffWindow, type Step } from '../harness/diff.ts';
 import { GO_BIN } from '../harness/impl.ts';
 import { SCENARIOS } from './scenarios/index.ts';
 
@@ -64,8 +65,11 @@ for (const sc of SCENARIOS) {
   } else {
     failures++;
     console.log(`  ✗ ${sc.name}  first difference at step ${d.index} (${d.a?.method ?? d.b?.method} ${d.a?.path ?? d.b?.path})`);
-    console.log(`    ${A}: ${JSON.stringify(d.a).slice(0, 600)}`);
-    console.log(`    ${B}: ${JSON.stringify(d.b).slice(0, 600)}`);
+    // `?? null`: one trace can end early, and JSON.stringify(undefined) is not a string.
+    const w = firstDiffWindow(JSON.stringify(d.a ?? null), JSON.stringify(d.b ?? null));
+    console.log(`    the records part at character ${w.at}`);
+    console.log(`    ${A}: ${w.a}`);
+    console.log(`    ${B}: ${w.b}`);
   }
 }
 for (const k of KNOWN_DEVIATIONS) {
