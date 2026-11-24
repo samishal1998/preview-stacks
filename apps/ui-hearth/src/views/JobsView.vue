@@ -18,7 +18,7 @@ import {
   type TableRow,
 } from '@hearth-ui/vue';
 import { actionLabel, ago, jobTone, sentence, took } from '../format';
-import { jobTarget, supersededBy, waitReason, waitText } from '../lib/jobs';
+import { filterJobs, jobTarget, supersededBy, waitReason, waitText } from '../lib/jobs';
 import { useNow } from '../lib/now';
 import { useSlashFocus } from '../lib/use-slash-focus';
 import { data, refresh } from '../state';
@@ -32,14 +32,7 @@ const states = ref<string[]>(typeof route.query.state === 'string' ? [route.quer
 const page = ref(1);
 const deployment = computed(() => (typeof route.query.deployment === 'string' ? route.query.deployment : ''));
 
-const jobs = computed(() => {
-  const needle = q.value.trim().toLowerCase();
-  return data.jobs.filter((j) => {
-    if (deployment.value && j.deployment !== deployment.value) return false;
-    if (states.value.length && !states.value.includes(j.state)) return false;
-    return !needle || j.stack.toLowerCase().includes(needle) || j.action.includes(needle);
-  });
-});
+const jobs = computed(() => filterJobs(data.jobs, { q: q.value, states: states.value, deployment: deployment.value }));
 
 const columns: TableColumn[] = [
   { key: 'state', label: 'State' },
@@ -76,7 +69,7 @@ const rows = computed<TableRow[]>(() =>
   }),
 );
 const stateOptions = computed(() =>
-  ['queued', 'running', 'ok', 'failed', 'leaked', 'cancelled', 'superseded'].map((s) => ({ value: s, label: s, count: data.jobs.filter((j) => j.state === s).length })),
+  ['queued', 'running', 'ok', 'failed', 'leaked', 'cancelled', 'superseded'].map((s) => ({ value: s, label: sentence(s), count: data.jobs.filter((j) => j.state === s).length })),
 );
 const filtering = computed(() => states.value.length + (q.value ? 1 : 0) + (deployment.value ? 1 : 0));
 function clear(): void {

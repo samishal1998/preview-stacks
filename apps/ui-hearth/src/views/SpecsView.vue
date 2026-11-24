@@ -23,7 +23,7 @@ import {
 import MonoTextarea from '../components/MonoTextarea.vue';
 import VerbatimAlert from '../components/VerbatimAlert.vue';
 import { listSpecs, putSpec, type SpecMeta } from '../api-specs';
-import { ago } from '../format';
+import { ago, sentence } from '../format';
 import { filterSpecs, usersOf, validName } from '../lib/specs';
 import { problem } from '../lib/problem';
 import { can } from '../lib/users';
@@ -140,7 +140,7 @@ async function create(): Promise<void> {
         @row-activate="router.push(`/specs/${encodeURIComponent(String($event.id))}`)"
       >
         <template #cell="{ column, value }">
-          <HBadge v-if="column.key === 'kind'" :label="String(value)" :tone="value === 'shared' ? 'warning' : 'neutral'" variant="outline" />
+          <HBadge v-if="column.key === 'kind'" :label="sentence(String(value))" :tone="value === 'shared' ? 'warning' : 'neutral'" variant="outline" />
           <template v-else>{{ value }}</template>
         </template>
       </HDataTable>

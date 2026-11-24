@@ -281,7 +281,7 @@ const statusTone = (s: string) => (s === 'ok' ? 'success' : s === 'failed' ? 'da
             </template>
             <HBadge v-else-if="column.key === 'state'" :label="sentence(String(value))" :tone="value === 'enabled' ? 'success' : 'neutral'" />
             <HStack v-else-if="column.key === 'last'" direction="row" :gap="2" align="center" wrap>
-              <HBadge v-if="row.status" :label="String(row.status)" :tone="statusTone(String(row.status))" />
+              <HBadge v-if="row.status" :label="sentence(String(row.status))" :tone="statusTone(String(row.status))" />
               <HText size="sm" tone="muted">{{ value }}</HText>
             </HStack>
             <template v-else>{{ value }}</template>
@@ -351,7 +351,7 @@ const statusTone = (s: string) => (s === 'ok' ? 'success' : s === 'failed' ? 'da
           @row-action="(e) => (redeliver = dNamed.get(e.id) ?? null)"
         >
           <template #cell="{ column, value }">
-            <HBadge v-if="column.key === 'status'" :label="String(value)" :tone="statusTone(String(value))" />
+            <HBadge v-if="column.key === 'status'" :label="sentence(String(value))" :tone="statusTone(String(value))" />
             <!-- The time drops under the date; the date itself never breaks. -->
             <div v-else-if="column.key === 'when'" style="overflow-wrap: normal">{{ value }}</div>
             <template v-else>{{ value }}</template>

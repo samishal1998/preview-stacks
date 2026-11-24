@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { actionLabel, ago, containerTone, jobTone, sentence, took } from '../src/format';
 import { runState, summarize, filterDeployments } from '../src/lib/deployments';
-import { addLine, countUnverifiable, isTerminal, jobTarget, leakedAxes, logEntries, stepLine, stepState, supersededBy, waitReason } from '../src/lib/jobs';
+import { addLine, countUnverifiable, filterJobs, isTerminal, needsReload, jobTarget, leakedAxes, logEntries, stepLine, stepState, supersededBy, waitReason } from '../src/lib/jobs';
 import { problem } from '../src/lib/problem';
 import type { DeploymentRow, Job, StepResult } from '@samyx/preview-stacks-client';
 
@@ -39,6 +39,23 @@ test('terminal is not "not running"', () => {
   expect(isTerminal('queued')).toBe(false);
   expect(isTerminal('running')).toBe(false);
   expect(isTerminal('superseded')).toBe(true);
+});
+test('a job page with no stream is re-read until the job ends', () => {
+  // negative control: returning false (the page as it was) leaves a dropped stream on Running.
+  expect(needsReload('running', false)).toBe(true);
+  expect(needsReload('queued', false)).toBe(true);
+  expect(needsReload('running', true)).toBe(false);
+  expect(needsReload('ok', false)).toBe(false);
+  expect(needsReload(undefined, false)).toBe(false);
+});
+test('job search matches the action as the column shows it', () => {
+  const list = [job({ id: 'u' }), job({ id: 'd', action: 'down', state: 'ok', deployment: 'b' })];
+  const ids = (q: string) => filterJobs(list, { q, states: [], deployment: '' }).map((j) => j.id);
+  expect(ids('deploy')).toEqual(['u']);
+  expect(ids('Tear')).toEqual(['d']);
+  expect(ids('up')).toEqual(['u']);
+  expect(filterJobs(list, { q: '', states: ['ok'], deployment: 'b' }).map((j) => j.id)).toEqual(['d']);
+  expect(filterJobs(list, { q: '', states: [], deployment: 'a' }).map((j) => j.id)).toEqual(['u']);
 });
 test('wait reason and replacement', () => {
   const q = job({ id: 'q' });

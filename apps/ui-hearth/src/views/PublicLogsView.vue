@@ -86,7 +86,7 @@ const items = computed<DescriptionItem[]>(() => {
   if (!d) return [];
   return [
     { key: 'kind', label: 'Kind', value: sentence(d.kind) },
-    { key: 'orch', label: 'Orchestrator', value: d.orchestrator ?? 'compose' },
+    { key: 'orch', label: 'Orchestrator', value: sentence(d.orchestrator ?? 'compose') },
     { key: 'created', label: 'Created', value: stamp(d.createdAt) },
     { key: 'updated', label: 'Updated', value: stamp(d.updatedAt) },
     ...(d.asleep ? [{ key: 'asleep', label: 'Asleep', value: `since ${stamp(d.asleep.since)} (${d.asleep.reason})` }] : []),

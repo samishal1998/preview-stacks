@@ -114,11 +114,17 @@ const manager = computed(() => thisManager(info.value?.nodes ?? []));
 // The manager's pstack.previews label, read by the API. null (unknown) shows as "any".
 const previewsOn = computed(() => info.value?.previewsOn ?? 'any');
 const noWorker = computed(() => previewsOn.value === 'workers' && !hasReadyWorker(info.value?.nodes ?? []));
+/** The pick while the write is in flight. HSelect resyncs only when its prop changes, so a refusal has to change it back. */
+const pickedPreviews = ref<string | null>(null);
 async function setPreviewsOn(v: string): Promise<void> {
   const m = manager.value;
   if (!m || acting.value || v === previewsOn.value || (v !== 'workers' && v !== 'any')) return;
+  pickedPreviews.value = v;
   acting.value = m.id;
   const r = await swarmApi.previews(v);
+  // The answer is the new value: a reload can be skipped behind a poll that read the old one.
+  if (r.ok && info.value) info.value = { ...info.value, previewsOn: v };
+  pickedPreviews.value = null;
   acting.value = '';
   if (r.status === 403) toast('Maintainer only.', 'danger');
   else if (!r.ok) toast(r.body.error ?? `HTTP ${r.status}`, 'danger');
@@ -181,7 +187,7 @@ onBeforeUnmount(() => {
           <!-- The width goes on a wrapper: HSelect passes style to its inner <select>, leaving the chevron at the column edge. -->
           <div style="max-width: 20rem">
             <HSelect
-              :model-value="previewsOn"
+              :model-value="pickedPreviews ?? previewsOn"
               label="Run previews on"
               :options="[{ value: 'any', label: 'Any node' }, { value: 'workers', label: 'Workers only' }]"
               :disabled="!manage || acting !== ''"

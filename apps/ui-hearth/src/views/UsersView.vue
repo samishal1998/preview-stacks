@@ -95,8 +95,14 @@ async function createUser(): Promise<void> {
 
 /** Your own row, or any lowering of a role, waits for a confirm. */
 const pendingRole = ref<{ user: User; role: string } | null>(null);
+/** The role picked per account id until the change lands or is dropped. HSelect resyncs only when its prop changes, so a cancel has to change it back. */
+const picked = reactive<Record<number, string>>({});
 function askRole(u: User, role: string): void {
-  if (role === u.role) return;
+  if (role === u.role) {
+    delete picked[u.id];
+    return;
+  }
+  picked[u.id] = role;
   if (isYou(u) || rank(role) < rank(u.role)) pendingRole.value = { user: u, role };
   else void changeRole(u, role);
 }
@@ -109,6 +115,7 @@ async function changeRole(u: User, role: string): Promise<void> {
   if (role === u.role) return;
   const r = await usersApi.setRole(u.id, role);
   if (!r.ok) {
+    delete picked[u.id];
     error.value = problem(r, `change the role for ${u.username}`);
     void load();
     return;
@@ -119,7 +126,11 @@ async function changeRole(u: User, role: string): Promise<void> {
     await loadMe();
     toast(`You are now ${role}`, 'success');
   } else toast(`${u.username} is now ${role}`, 'success');
-  void load();
+  // The change landed: show it whether or not the reload below does.
+  const row = users.value.find((x) => x.id === u.id);
+  if (row) row.role = role;
+  delete picked[u.id];
+  await load();
 }
 
 const del = reactive<{ user: User | null; token: Token | null }>({ user: null, token: null });
@@ -221,7 +232,14 @@ function onTokenAction(e: { id: string }): void {
   del.token = namedTokens.value.get(e.id) ?? null;
 }
 
-const roleOpen = computed({ get: () => !!pendingRole.value, set: (v) => !v && (pendingRole.value = null) });
+const roleOpen = computed({
+  get: () => !!pendingRole.value,
+  set: (v) => {
+    if (v || !pendingRole.value) return;
+    delete picked[pendingRole.value.user.id]; // cancelled: show the role still held
+    pendingRole.value = null;
+  },
+});
 const delOpen = computed({ get: () => !!del.user, set: (v) => !v && (del.user = null) });
 const tokOpen = computed({ get: () => !!del.token, set: (v) => !v && (del.token = null) });
 </script>
@@ -257,7 +275,7 @@ const tokOpen = computed({ get: () => !!del.token, set: (v) => !v && (del.token 
               :label="`Role for ${row.username}`"
               hide-label
               size="compact"
-              :model-value="String(value)"
+              :model-value="picked[userById(row)!.id] ?? String(value)"
               :options="pickerOptions(String(value))"
               :disabled="isLastAdmin(userById(row)!, users)"
               :hint="isLastAdmin(userById(row)!, users) ? LAST_ADMIN_WHY : undefined"

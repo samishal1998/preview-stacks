@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import { HAlert, HAlertDialog, HBadge, HButton, HCard, HInput, HNumberInput, HSelect, HSettingsPage, HStack, HSwitch, HText } from '@hearth-ui/vue';
 import type { Job, LokiSettings, LokiStorageInput } from '@samyx/preview-stacks-client';
@@ -14,6 +14,7 @@ const logging = ref<LokiSettings | null>(null);
 const loaded = ref(false);
 const loadError = ref('');
 const saveError = ref('');
+const storageError = ref('');
 const saving = ref(false);
 /** The apply job a save started, or the one that superseded it, until it ends. */
 const applying = ref<string | null>(null);
@@ -93,15 +94,16 @@ async function load(): Promise<void> {
 }
 poll(load, 10_000);
 
-async function save(r: ReturnType<typeof controlApi.saveLogging>): Promise<void> {
+/** `error` is the form's own line: a refused save is reported beside the button that sent it. */
+async function save(r: ReturnType<typeof controlApi.saveLogging>, error: Ref<string>): Promise<void> {
   saving.value = true;
   const res = await r;
   saving.value = false;
   if (!res.ok) {
-    saveError.value = why(res, 'Save');
+    error.value = why(res, 'Save');
     return;
   }
-  saveError.value = '';
+  error.value = '';
   secret.value = '';
   if ('job' in res.body) {
     applying.value = res.body.job.id;
@@ -117,6 +119,7 @@ const saveChunks = () => {
       retentionDays: d.retentionDays,
       chunks: { idlePeriodMinutes: d.idlePeriodMinutes, maxAgeMinutes: d.maxAgeMinutes, targetSizeKiB: d.targetSizeKiB, encoding: d.encoding },
     }),
+    saveError,
   );
 };
 const reset = () => (draft.value = { ...saved.value });
@@ -130,7 +133,7 @@ function saveStorage(): Promise<void> {
     cutover: l.storage.s3?.cutover ?? l.limits.earliestCutover,
   };
   confirmS3.value = false;
-  return save(controlApi.saveStorage(body));
+  return save(controlApi.saveStorage(body), storageError);
 }
 </script>
 
@@ -186,6 +189,7 @@ function saveStorage(): Promise<void> {
               <HButton v-if="onS3" :loading="saving" :disabled="!s3Ready" @click="saveStorage">Save keys</HButton>
               <HButton v-else :loading="saving" :disabled="!s3Ready" @click="confirmS3 = true">Switch to S3</HButton>
             </div>
+            <HAlert v-if="storageError" tone="danger" :title="storageError" compact />
           </template>
         </HStack>
         <HAlertDialog

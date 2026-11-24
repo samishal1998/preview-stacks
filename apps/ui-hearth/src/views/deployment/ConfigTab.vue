@@ -7,6 +7,7 @@
 import { computed, watch } from 'vue';
 import { HAlert, HBadge, HButton, HCard, HDataTable, HDescriptionList, HSkeleton, HStack, HText, type TableColumn } from '@hearth-ui/vue';
 import type { DeploymentRow, Runtime } from '@samyx/preview-stacks-client';
+import { sentence } from '../../format';
 import { conflictingVars } from '../../lib/vars';
 import { applyVars, detail, openDetail, persistVars } from '../../vars/useDetail';
 import VarEditor from '../../vars/VarEditor.vue';
@@ -53,7 +54,7 @@ const rows = computed(() => (detail.data?.env ?? []).map((e) => ({ ...e, id: e.k
       <HStack v-else direction="column" :gap="3">
         <HDataTable :rows="rows" :columns="columns" label="Declared env" empty-text="No env block." :page-size="25">
           <template #cell="{ row, column, value }">
-            <HBadge v-if="column.key === 'visibility'" :tone="value === 'masked' ? 'warning' : 'neutral'" :label="String(value)" />
+            <HBadge v-if="column.key === 'visibility'" :tone="value === 'masked' ? 'warning' : 'neutral'" :label="sentence(String(value))" />
             <HStack v-else-if="column.key === 'length'" direction="row" :gap="2" align="center" justify="end" wrap>
               {{ value }}
               <HBadge v-if="value === 0" tone="warning" label="Never set" />

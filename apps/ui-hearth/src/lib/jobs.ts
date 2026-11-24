@@ -1,12 +1,28 @@
 /** Job facts the wire does not carry: terminal states, why a job waits, what replaced it, step outcomes. */
 import type { Job, JobState, StepResult } from '@samyx/preview-stacks-client';
+import { actionLabel } from '../format';
 
 /** Terminal is forever. Not `state !== 'running'`: a queued job has not started. */
 export function isTerminal(state: JobState): boolean {
   return state !== 'queued' && state !== 'running';
 }
 
+/** Re-read an open job page on each list poll: loaded, not ended, and no stream feeding it (it dropped, or a token session never had one). */
+export function needsReload(state: JobState | undefined, streaming: boolean): boolean {
+  return !!state && !isTerminal(state) && !streaming;
+}
+
 export type Wait = { kind: 'stack'; blocker: Job } | { kind: 'slot'; running: number } | { kind: 'unknown' };
+
+/** The Jobs list narrowed by deployment, state chips and the search box. Search reads the action as the column shows it, and as the wire sends it. */
+export function filterJobs(jobs: Job[], f: { q: string; states: string[]; deployment: string }): Job[] {
+  const needle = f.q.trim().toLowerCase();
+  return jobs.filter((j) => {
+    if (f.deployment && j.deployment !== f.deployment) return false;
+    if (f.states.length && !f.states.includes(j.state)) return false;
+    return !needle || j.stack.toLowerCase().includes(needle) || j.action.includes(needle) || actionLabel(j.action).toLowerCase().includes(needle);
+  });
+}
 
 /** Why a queued job has not started, inferred from the polled list. */
 export function waitReason(job: Job, jobs: Job[]): Wait {

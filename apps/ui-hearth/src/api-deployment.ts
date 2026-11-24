@@ -3,7 +3,8 @@
  * Lifecycle (up/down/verify/sleep/wake) goes through here too so a 409 keeps its typed body.
  *
  * A share link's token rides in the query string on every call the public page makes, because an
- * EventSource cannot set a header. It is passed in, never stored.
+ * EventSource cannot set a header. It is passed in, never stored. Those calls send nothing else: no
+ * cookie, no bearer (`anon` in `call`). The EventSource still carries a cookie; a session may read logs.
  */
 import type { DeploymentRow, JobStub, Me, Readiness, Runtime, ShareLink } from '@samyx/preview-stacks-client';
 import { call, id, type Lifecycle } from './api';
@@ -47,17 +48,19 @@ const base = (d: string): string => `/api/deployments/${id(d)}`;
 const vq = (d: string): string => varsQuery(readVars(d));
 
 export const deploymentApi = {
-  detail: (d: string, token?: string) => call<DeploymentDetail>('GET', withToken(base(d) + (token ? '' : vq(d)), token)),
-  runtime: (d: string, token?: string) => call<Runtime>('GET', withToken(`${base(d)}/runtime${token ? '' : vq(d)}`, token)),
+  detail: (d: string, token?: string) => call<DeploymentDetail>('GET', withToken(base(d) + (token ? '' : vq(d)), token), undefined, !!token),
+  runtime: (d: string, token?: string) => call<Runtime>('GET', withToken(`${base(d)}/runtime${token ? '' : vq(d)}`, token), undefined, !!token),
   readiness: (d: string) => call<Readiness>('GET', `${base(d)}/readiness`),
   logs: (d: string, o: LogOpts, token?: string) =>
     call<{ stack: string; tail: number; service: string | null; since?: string | null; lines?: number; ok: boolean; text: string }>(
       'GET',
       withToken(`${base(d)}/logs?${logQuery(o)}`, token),
+      undefined,
+      !!token,
     ),
   /** For `new EventSource(...)`: one followed process on the server, each line sent once. */
   streamUrl: (d: string, o: LogOpts, token?: string) => withToken(`${base(d)}/logs/stream?${logQuery(o)}`, token),
-  me: (token: string) => call<Me>('GET', withToken('/api/auth/me', token)),
+  me: (token: string) => call<Me>('GET', withToken('/api/auth/me', token), undefined, true),
 
   act: (d: string, action: Lifecycle, body: { verify?: boolean; force?: boolean; forget?: boolean } = {}) =>
     call<{ job?: JobStub } & ConflictBody>(
