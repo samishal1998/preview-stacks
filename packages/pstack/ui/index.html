@@ -1964,7 +1964,7 @@ createApp({
       this.joinLoading = false;
       if (r.ok) { this.join = r.raw || ''; return; }
       if (r.status === 403) {
-        this.joinError = '403 — the join token is admin-only. Sign in as an admin, or use the root bearer token.';
+        this.joinError = '403 — maintainer or higher.';
         return;
       }
       if (r.status === 409) {
@@ -2039,6 +2039,7 @@ createApp({
     follow(id) {
       this.closeStream();
       this.lines = [];
+      this.jobError = '';
       this.streamDropped = false;
       this.autoscroll = true;
       const es = new EventSource(`/api/jobs/${enc(id)}/stream`);
@@ -2077,13 +2078,16 @@ createApp({
       const r = await this.get(`/api/jobs/${enc(id)}`);
       if (this.route.view !== 'job' || this.route.jobId !== id) return;
       if (this.following) return; // a Re-follow owns the page now
-      if (r.ok && r.body.job) this.job = r.body.job;
-      else if (this.job) {
+      if (r.ok && r.body.job) { this.job = r.body.job; this.jobError = ''; }
+      // Only this API's own 404 is a lost record. Any other failed read (a proxy's 404 page
+      // included) keeps the job as it was, says why, and asks again below.
+      else if (r.status === 404 && !r.notJson && this.job) {
+        this.jobError = '';
         this.job = {
           ...this.job, state: 'failed',
           error: 'lost the job record — the server restarted? Job history is in memory only.',
         };
-      }
+      } else this.jobError = this.problem(r, `GET /api/jobs/${id}`);
       // No stream finished this job, so the record's log is the whole log, final lines included.
       if (this.streamDropped && this.job) { this.lines = this.job.log || []; this.scrollLog(); }
       if (this.job && (this.job.state === 'queued' || this.job.state === 'running')) {

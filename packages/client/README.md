@@ -134,10 +134,11 @@ await pstack.users.remove(ci.id);
 const roster = await pstack.users.list();          // a viewer may read this
 ```
 
-**An omitted `role` means `viewer`.** `users.create` used to produce an *administrator* every time; a
-script that relied on that must now say `role: 'admin'` and mean it. `user.role` is typed `string`,
-not `Role`, on the way back: the column is one an operator can repair by hand, and the server ranks a
-value it does not recognise *below* `viewer` — read an unfamiliar role as less, never as more.
+**An omitted `role` means the host's `default_role`** (`viewer` unless an operator changed it).
+`users.create` used to produce an *administrator* every time; a script that relied on that must now
+say `role: 'admin'` and mean it. `user.role` is typed `string`, not `Role`, on the way back: the
+column is one an operator can repair by hand, and the server ranks a value it does not recognise
+*below* `viewer` — read an unfamiliar role as less, never as more.
 
 ### Single sign-on
 
@@ -146,13 +147,13 @@ The sign-in itself is two browser redirects (`/api/auth/sso/start` → the provi
 
 ```ts
 const { callbackUrl, presets } = await pstack.sso.config();   // register callbackUrl with your provider
-await pstack.sso.save({ mode: 'oidc', issuer: 'https://accounts.google.com',
+await pstack.sso.save({ mode: 'oidc', discoveryUrl: 'https://accounts.google.com',
                         clientId: '…', clientSecret: '…', label: 'Google' });
 // The issuer is fetched while saving, so a typo throws here rather than failing someone's login.
 ```
 
-`config()` returns the client secret as a mask — there is no route that returns the real one, and
-submitting the mask back keeps what is stored.
+`config()` never returns the client secret; each provider carries `secretSet`. Omit `clientSecret`
+on save to keep the stored one.
 
 ### Verify a webhook
 

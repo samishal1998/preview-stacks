@@ -129,6 +129,7 @@ describe('the client speaks the real API', () => {
     const meta = await client.notifiers.meta();
     expect(meta.events).toContain('job.leaked');
     expect(meta.types.map((t) => t.kind)).toContain('webhook');
+    expect(meta.types.find((t) => t.kind === 'webhook')?.fields.map((f) => f.key)).toContain('url');
 
     // A dead port: the delivery fails, and `ok` says so rather than being undefined.
     // negative control: drop `.then((r) => r.result)` from notifiers.test; `.ok` is undefined.
@@ -155,9 +156,48 @@ describe('the client speaks the real API', () => {
       fetch: (u: string, i?: RequestInit) => (urls.push(u), fetch(u, i)),
     });
     // negative control: pass `wait: 30` in waitForReady again; the poll aborts at 3s and the URL says wait=30.
-    await short.waitForReady('pr-ready', { timeoutMs: 1 }).catch(() => {});
+    // 10 s of deadline, so the per-request 3 s is the smaller cap and the one this asserts.
+    await short.waitForReady('pr-ready', { timeoutMs: 10_000 }).catch(() => {});
     expect(urls[0]).toContain('wait=2');
   }, 20_000);
+
+  // negative control: pass `wait` instead of `w` to readiness in waitForReady; the first URL says wait=30.
+  test('waitForReady caps each long-poll by the time left before its own deadline', async () => {
+    const urls: string[] = [];
+    const states = ['watching', 'ready'];
+    const stub = createClient({
+      baseUrl: 'http://pstack.test',
+      // Response.json, not a bare string body: the client reads text/plain as text.
+      fetch: async (u: string) => (urls.push(u), Response.json({ state: states.shift(), containers: [] })),
+    });
+    expect((await stub.waitForReady('pr-7', { timeoutMs: 2000 })).state).toBe('ready');
+    const waits = urls.map((u) => Number(new URL(u).searchParams.get('wait')));
+    expect(waits.length).toBe(2);
+    expect(waits[0]).toBe(2);
+    expect(waits[1]).toBeLessThanOrEqual(2);
+  });
+
+  // negative control: point deployments.subdomains at `/runtime`; the answer is an object, not [].
+  // Drop `depth` from setSubdomains' body; the server answers 400.
+  test('subdomains: the list is a bare array, and off clears a row', async () => {
+    await client.deployments.put('pr-sub', { spec: SPEC.replace('client-probe', 'sub') });
+    expect(await client.deployments.subdomains('pr-sub')).toEqual([]);
+    expect(await client.deployments.setSubdomains('pr-sub', 'web', null)).toEqual({ service: 'web', subdomains: null, note: expect.any(String) });
+    expect(await client.deployments.setSubdomains('pr-sub', 'web', 'off')).toMatchObject({ service: 'web', subdomains: null });
+    // On needs a service with a generated host; this spec has none, and the server says so.
+    await expect(client.deployments.setSubdomains('pr-sub', 'web', 'one')).rejects.toMatchObject({ status: 400 });
+  });
+
+  // negative control: drop `until: o.until` from deployments.logs; the URL carries no `until`.
+  test('logs sends `until`', async () => {
+    const urls: string[] = [];
+    const stub = createClient({
+      baseUrl: 'http://pstack.test',
+      fetch: async (u: string) => (urls.push(u), Response.json({})),
+    });
+    await stub.deployments.logs('pr-7', { since: '1h', until: '10m' });
+    expect(new URL(urls[0]!).searchParams.get('until')).toBe('10m');
+  });
 });
 
 describe('0.26.0: sleep/wake, share links, the swarm', () => {
@@ -506,6 +546,21 @@ describe('verifyWebhook — the half that lives in the receiver', () => {
       },
     });
     expect(r).toMatchObject({ ok: true, redelivery: true });
+  });
+
+  // negative control: restore `h[name] ?? h[name.toLowerCase()]` in verifyWebhook's `read`; reason is 'missing signature headers'.
+  test('a plain record in wire case verifies', async () => {
+    const now = Date.now();
+    const headers = {
+      'X-Pstack-Signature': await sign(now, body),
+      'X-Pstack-Timestamp': String(now),
+      'X-Pstack-Event': 'job.leaked',
+    };
+    expect(await verifyWebhook({ secret, rawBody: body, headers, now })).toEqual({
+      ok: true,
+      event: 'job.leaked',
+      redelivery: false,
+    });
   });
 
   test('a Headers object works as well as a plain record', async () => {
