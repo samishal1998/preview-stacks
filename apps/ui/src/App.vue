@@ -24,15 +24,15 @@ import InfoHint from './components/InfoHint.vue';
 import {
   BellRing,
   Boxes,
-  ClockFading,
+  ChartLine,
+  Container,
   FileCode2,
   Gauge,
-  KeyRound,
   LayoutDashboard,
+  ListChecks,
   Network,
   Package,
   Plus,
-  ScrollText,
   ServerCog,
   Settings2,
   ShieldCheck,
@@ -137,7 +137,7 @@ const runningJobs = computed(() => state.jobs.filter((j) => j.state === 'running
         </RouterLink>
 
         <RouterLink to="/registries" class="navlink">
-          <KeyRound :size="17" aria-hidden="true" />
+          <Container :size="17" aria-hidden="true" />
           <span>Registries</span>
         </RouterLink>
 
@@ -147,7 +147,7 @@ const runningJobs = computed(() => state.jobs.filter((j) => j.state === 'running
         </RouterLink>
 
         <RouterLink to="/jobs" class="navlink" title="g j">
-          <ClockFading :size="17" aria-hidden="true" />
+          <ListChecks :size="17" aria-hidden="true" />
           <span>Jobs</span>
           <span class="count">{{ runningJobs ? `${runningJobs}\u25B8` : state.jobs.length }}</span>
         </RouterLink>
@@ -161,7 +161,7 @@ const runningJobs = computed(() => state.jobs.filter((j) => j.state === 'running
           target="_blank"
           rel="noopener"
         >
-          <ScrollText :size="17" aria-hidden="true" />
+          <ChartLine :size="17" aria-hidden="true" />
           <span>Grafana</span>
         </a>
 

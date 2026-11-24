@@ -136,7 +136,7 @@ const serviceRows = computed(() =>
       <HCard title="Recent jobs" description="Newest first.">
         <HAlert v-if="!data.loaded && data.error" tone="danger" :title="data.error" compact />
         <HSkeleton v-else-if="!data.loaded" variant="rectangle" />
-        <HEmptyState v-else-if="!recent.length" title="No jobs yet" icon="clock" />
+        <HEmptyState v-else-if="!recent.length" title="No jobs yet" icon="history" />
         <HList v-else label="Recent jobs" divided>
           <HListItem
             v-for="j in recent"
