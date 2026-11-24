@@ -150,3 +150,62 @@ func TestRedaction(t *testing.T) {
 		}
 	})
 }
+
+// A deliberately fake-looking 32-character value, as in TestRedaction's mask fixture.
+const cutSecret = "NOT-A-REAL-SECRET-0123456789abcd"
+
+func TestRedactCut(t *testing.T) {
+	t.Run("a host secret straddling the cut leaves no prefix", func(t *testing.T) {
+		// negative control: drop the prefix loop in RedactCut — NOT-A-REAL survives.
+		filler := strings.Repeat("x", 290)
+		in := filler + cutSecret[:10] + "…"
+		// The fixture is what it claims: the whole-value scrub does not catch it.
+		if got := RedactText(in, cutSecret); got != in {
+			t.Fatalf("RedactText changed: %q", got)
+		}
+		if got := RedactCut(in, cutSecret); got != filler+"••••••…" {
+			t.Fatalf("got %q", got)
+		}
+		// The longest prefix wins, whatever order the secrets come in.
+		if got := RedactCut("psql NOT-A-REAL-SECRET…", "NOT-A-REAL-other-value", cutSecret); got != "psql ••••••…" {
+			t.Fatalf("two secrets: %q", got)
+		}
+	})
+
+	t.Run("a URL password straddling the cut is masked", func(t *testing.T) {
+		// negative control: drop the cutURLPassword replacement — hunter2 survives.
+		if got := RedactCut("dial postgres://admin:hunter2hun…"); got != "dial postgres://admin:••••…" {
+			t.Fatalf("got %q", got)
+		}
+		// A three-character prefix is under the floor; the URL shape still catches it.
+		if got := RedactCut("dial postgres://admin:NOT…", cutSecret); got != "dial postgres://admin:••••…" {
+			t.Fatalf("short prefix in a URL: %q", got)
+		}
+		// A secret prefix inside a URL password: the part before it is the password too.
+		if got := RedactCut("psql postgres://app:pre-fixNOT-A-REAL…", cutSecret); got != "psql postgres://app:••••…" {
+			t.Fatalf("secret prefix inside a URL password: %q", got)
+		}
+	})
+
+	t.Run("text that was not cut, or carries no prefix, is RedactText's", func(t *testing.T) {
+		// negative control: drop the `…` suffix check in RedactCut — the uncut tail is masked.
+		for in, want := range map[string]string{
+			"token is " + cutSecret + " here":            "token is •••••• here",
+			"ends with NOT-A-REAL":                       "ends with NOT-A-REAL",
+			"a full value at the cut " + cutSecret + "…": "a full value at the cut ••••••…",
+			"three characters NOT…":                      "three characters NOT…",
+			"waiting for the database…":                  "waiting for the database…",
+			"GET http://localhost:8080/health/ready…":    "GET http://localhost:8080/health/ready…",
+			"Waiting for http://localhost:3000…":         "Waiting for http://localhost:3000…",
+			"dial postgres://admin:hunter2@db/app…":      "dial postgres://admin:••••@db/app…",
+		} {
+			if got := RedactCut(in, cutSecret); got != want {
+				t.Errorf("RedactCut(%q) = %q, want %q", in, got, want)
+			}
+		}
+		// A secret under RedactText's 8-character floor is ignored here too.
+		if got := RedactCut("the catal…", "catalog"); got != "the catal…" {
+			t.Fatalf("short secret: %q", got)
+		}
+	})
+}

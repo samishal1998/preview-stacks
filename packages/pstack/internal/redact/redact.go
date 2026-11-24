@@ -168,3 +168,44 @@ func RedactText(text string, extraSecrets ...string) string {
 	out = secretAssign.ReplaceAllString(out, "${1}=••••••")
 	return out
 }
+
+// scheme://user:passw…  →  a URL password the cut left without its closing `@`. No `/` in the tail,
+// so a cut `http://host:8080/path…` keeps its port and path.
+var cutURLPassword = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://[^\s:/@]+):([^\s@/]+)…$`)
+
+// A port, not a password: `http://localhost:3000…` is how a hook says it is waiting.
+var portOnly = regexp.MustCompile(`^[0-9]{1,5}$`)
+
+// RedactCut is RedactText for a message that was cut to a length before it was scrubbed (a step
+// message, stack.firstLine): it ends in "…", and a secret straddling the cut has left a prefix
+// that no whole-value match catches. A tail that is the first 4 or more characters of an extra
+// secret is masked, and so is an unterminated URL password. The cost is a harmless tail that
+// happens to start a secret, masked too.
+func RedactCut(text string, extraSecrets ...string) string {
+	out := RedactText(text, extraSecrets...)
+	body, cut := strings.CutSuffix(out, "…")
+	if !cut {
+		return out
+	}
+	trim := 0 // bytes at the end of body that start a secret
+	for _, s := range extraSecrets {
+		if js.Len(s) < 8 {
+			continue
+		}
+		r := []rune(s)
+		for n := len(r) - 1; n >= 4; n-- {
+			if p := string(r[:n]); strings.HasSuffix(body, p) {
+				trim = max(trim, len(p))
+				break
+			}
+		}
+	}
+	if trim > 0 {
+		out = body[:len(body)-trim] + "••••••…"
+	}
+	// After the trim, not instead of it: what precedes a secret prefix in a URL is password too.
+	if m := cutURLPassword.FindStringSubmatchIndex(out); m != nil && !portOnly.MatchString(out[m[4]:m[5]]) {
+		out = out[:m[3]] + ":••••…"
+	}
+	return out
+}

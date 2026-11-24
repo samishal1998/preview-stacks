@@ -707,7 +707,8 @@ func (s *Server) startLifecycle(id string, dep *registry.Deployment, st *spec.St
 		if len(hostSecrets) == 0 {
 			return text
 		}
-		return redact.RedactText(text, hostSecrets...)
+		// RedactCut: a step message is cut to 300 characters before it gets here.
+		return redact.RedactCut(text, hostSecrets...)
 	}
 	orchestrator := orchestratorOf(st)
 	work := func(rawSink log.Sink, ctx context.Context) (stack.Outcome, error) {
