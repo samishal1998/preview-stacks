@@ -115,6 +115,13 @@ func run(argv []string, io IO) *Exit {
 	if !IsCommand(args.Cmd) {
 		return UnknownCommand(args.Cmd, version.Get())
 	}
+	// These talk to the API directly and never read DryRun: refuse -n rather than run for real.
+	switch args.Cmd {
+	case "route", "forward", "migrate", "pull", "push":
+		if args.DryRun {
+			return fail(args.Cmd + " has no dry run. Nothing ran.")
+		}
+	}
 
 	var st *spec.Stack
 	if IsSpecCommand(args.Cmd) {
@@ -193,7 +200,9 @@ func run(argv []string, io IO) *Exit {
 		// Default the tag to whichever image is being built, so the two never collide.
 		tag := args.Tag
 		app := uiApp(args)
-		if app != "" && tag == image.DefaultImageTag {
+		// An exported PSTACK_IMAGE names the CONTROL image (init reads it as that), so only a typed
+		// --tag moves the UI build off its own default.
+		if app != "" && (!args.Typed["--tag"] || tag == image.DefaultImageTag) {
 			tag = image.DefaultUITag(app)
 		}
 		// PSTACK_BINARY: copy a local binary into the image instead of installing this version from
@@ -962,6 +971,10 @@ func apiError(status int, body []byte) string {
 		Error string `json:"error"`
 	}
 	if json.Unmarshal(body, &e) == nil && e.Error != "" {
+		// Exactly the API's catch-all for a path it does not have; a missing resource says what is missing.
+		if status == 404 && e.Error == "not found" {
+			return "not found — the host's API has no such endpoint. This build is pstack " + version.Get() + "; the host is on an older version than you think (GET /api/health shows it), or the API URL carries a path."
+		}
 		return e.Error
 	}
 	s := strings.TrimSpace(string(body))

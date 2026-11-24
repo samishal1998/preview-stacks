@@ -36,7 +36,9 @@
 package upgrade
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	osexec "os/exec"
 	"path"
@@ -113,6 +115,15 @@ func ReadControlState(dataDir string) (*ControlState, error) {
 	controlDir := filepath.Join(dataDir, "control")
 	envPath := filepath.Join(controlDir, ".env")
 	envBytes, err := os.ReadFile(envPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// Not "never ran init": init writes this file 0600 as whoever ran it, and the usual cause is
+		// an operator account that is not that user.
+		cause := err
+		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+			cause = pe.Err // the path is already in the message
+		}
+		return nil, &Error{"cannot read " + envPath + ": " + cause.Error() + ". Run this as the user that ran `pstack init` (usually root)."}
+	}
 	if err != nil {
 		return nil, &Error{"no control stack found at " + controlDir + " (" + envPath + " is missing). This host has never run " +
 			"`pstack init`, or its data directory is elsewhere — set PSTACK_DATA to point at it."}
@@ -311,6 +322,10 @@ type PlanArgs struct {
 	// BinPath is the resolved path of the `pstack` binary, for the re-exec and the install prefix
 	// ("" when not on PATH).
 	BinPath string
+	// UI and Orchestrator are the overrides the operator TYPED ("" when not typed). State already
+	// carries them; these say which to spell out, on the handoff and on the init line.
+	UI           initctl.UI
+	Orchestrator spec.Orchestrator
 }
 
 // PlanUpgrade is the commands, in order, without running any of them.
@@ -325,22 +340,36 @@ func PlanUpgrade(a PlanArgs) []Step {
 			// binary lives in (or the installer's default when that could not be derived).
 			Cmd: InstallCommand(a.Target, InstallDirFor(a.BinPath)),
 		}
+		// The second phase is a new process that reads the host back from disk, so a typed override
+		// that is not on this line is lost. Both are validated enum words: no quoting.
+		handoff := "pstack upgrade --resume"
+		if a.UI != "" {
+			handoff += " --ui " + string(a.UI)
+		}
+		if a.Orchestrator != "" {
+			handoff += " --orchestrator " + string(a.Orchestrator)
+		}
 		return []Step{
 			install,
 			{
 				// The handoff. `pstack` from PATH is now the NEW version — see the file header for why this
 				// cannot be a function call.
 				Label: "rebuild and re-init as the new version",
-				Cmd:   "pstack upgrade --resume",
+				Cmd:   handoff,
 			},
 		}
 	}
 
 	steps := []Step{{Label: "build the control image", Cmd: "pstack build-image"}}
 	steps = append(steps, uiBuildSteps(a.State.UI)...)
+	cmd := "pstack init " + initFlags(a.State)
+	if a.UI != "" && !a.State.UI.HasContainer() {
+		// Spelled out, as in PlanUISwitch: a typed `--ui basic` over a host that still reads advanced.
+		cmd += " --ui basic"
+	}
 	return append(steps, Step{
 		Label: "re-run init (same domain, same token)",
-		Cmd:   "pstack init " + initFlags(a.State),
+		Cmd:   cmd,
 		// THE line this command exists for. Without it `init` generates a new token and every CI job
 		// holding the old one starts getting 401s.
 		Env: initEnv(a.State),
@@ -381,9 +410,16 @@ func uiBuildSteps(ui initctl.UI) []Step {
 // the embedded UI.
 func PlanUISwitch(state *ControlState) []Step {
 	steps := uiBuildSteps(state.UI)
+	cmd := "pstack init " + initFlags(state)
+	if !state.UI.HasContainer() {
+		// Spelled out. initFlags reproduces a host by leaving defaults off, and initguard refuses an
+		// init that drops the UI container without --ui typed; this switch is the decision, so it
+		// types it.
+		cmd += " --ui basic"
+	}
 	return append(steps, Step{
 		Label: "re-run init with the " + string(state.UI) + " UI",
-		Cmd:   "pstack init " + initFlags(state),
+		Cmd:   cmd,
 		// Same reason as an upgrade: without it `init` mints a new token and every CI job breaks.
 		Env: initEnv(state),
 	})
@@ -595,7 +631,8 @@ func Upgrade(opts Options) (*Result, error) {
 	// The same PATH the re-exec below will use, so the prefix and the handoff can never disagree
 	// about which `pstack` is being talked about.
 	binPath := LookPath()
-	steps := PlanUpgrade(PlanArgs{Phase: phase, Target: target, State: &state, BinPath: binPath})
+	plan := PlanArgs{Phase: phase, Target: target, State: &state, BinPath: binPath, UI: opts.UI, Orchestrator: opts.Orchestrator}
+	steps := PlanUpgrade(plan)
 
 	if phase == Install {
 		line := "pstack " + version.Get() + " → " + target + "   (" + state.Domain + ", " + string(state.Challenge) + ", " + string(state.UI) + " UI, " + string(state.Orchestrator)
@@ -647,7 +684,8 @@ func Upgrade(opts Options) (*Result, error) {
 	 */
 	if opts.Runner.DryRun() && phase == Install {
 		say("  then, as the newly installed version:")
-		for _, step := range PlanUpgrade(PlanArgs{Phase: Resume, Target: target, State: &state, BinPath: binPath}) {
+		plan.Phase = Resume
+		for _, step := range PlanUpgrade(plan) {
 			var carried []string
 			for _, k := range []string{"PSTACK_TOKEN", "PSTACK_DNS_TOKEN", "PSTACK_LOKI_PASSWORD"} {
 				if step.Env[k] != "" {

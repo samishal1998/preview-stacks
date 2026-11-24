@@ -192,6 +192,21 @@ func TestBuildImage(t *testing.T) {
 		}
 	})
 
+	t.Run("a long failed build keeps the end of docker's output, where the cause is", func(t *testing.T) {
+		// negative control: keep the first 2000 runes (js.Truncate) — the ERROR line is cut.
+		r := exec.NewFake(nil, "")
+		r.Answer = func(string) (exec.Result, bool) {
+			return exec.Result{OK: false, Code: 1, Stderr: strings.Repeat("#5 0.1 Get:1 http://deb.debian.org ...\n", 200) + "ERROR: failed to solve: boom\n"}, true
+		}
+		err := Build(BuildOptions{Tag: "pstack:test", Runner: r, Out: &bytes.Buffer{}})
+		if err == nil || !strings.Contains(err.Error(), "failed to solve: boom") {
+			t.Fatalf("expected the end of docker's output in the error, got %v", err)
+		}
+		if n := len([]rune(err.Error())); n > 2100 {
+			t.Errorf("error is %d runes: the output is not bounded", n)
+		}
+	})
+
 	t.Run("dry-run executes nothing", func(t *testing.T) {
 		// negative control: drop the `if opts.DryRun` early return — the runner log is no longer empty.
 		r := exec.NewFake(nil, "")

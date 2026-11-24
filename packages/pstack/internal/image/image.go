@@ -25,7 +25,6 @@ import (
 	"strings"
 
 	"github.com/samishal1998/preview-stacks/packages/pstack/internal/exec"
-	"github.com/samishal1998/preview-stacks/packages/pstack/internal/js"
 	"github.com/samishal1998/preview-stacks/packages/pstack/internal/jsonx"
 	"github.com/samishal1998/preview-stacks/packages/pstack/internal/swarm"
 	"github.com/samishal1998/preview-stacks/packages/pstack/internal/version"
@@ -325,7 +324,12 @@ func Build(opts BuildOptions) error {
 		if o == "" {
 			o = r.Stdout
 		}
-		return fmt.Errorf("docker build failed (exit %d).\n%s", r.Code, js.Truncate(strings.TrimSpace(o), 2000))
+		// The END of the output: BuildKit prints the failing step and `ERROR: failed to solve` last.
+		tail := []rune(strings.TrimSpace(o))
+		if len(tail) > 2000 {
+			tail = tail[len(tail)-2000:]
+		}
+		return fmt.Errorf("docker build failed (exit %d).\n%s", r.Code, string(tail))
 	}
 	fmt.Fprintf(out, "built %s\n", tag)
 	if ui {

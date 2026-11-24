@@ -100,6 +100,38 @@ func TestFlagsAnywhereAndTheUIPeek(t *testing.T) {
 	}
 }
 
+func TestBuildImageUIDoesNotTakePSTACKIMAGE(t *testing.T) {
+	// negative control: decide on `tag == image.DefaultImageTag` alone — the exported PSTACK_IMAGE
+	// reads as a typed --tag, the UI is built over custom:tag and this fails.
+	build := func(env map[string]string, argv ...string) string {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := Run(argv, IO{Stdout: &out, Stderr: &errOut, Env: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}); code != 0 {
+			t.Fatalf("%v: exit %d: %s", argv, code, errOut.String())
+		}
+		return out.String()
+	}
+	exported := map[string]string{"PSTACK_IMAGE": "custom:tag"}
+	for _, tc := range []struct {
+		env  map[string]string
+		argv []string
+		want string
+	}{
+		{exported, []string{"build-image", "--ui", "-n"}, "pstack-ui:local"},
+		{exported, []string{"build-image", "--ui", "hearth", "-n"}, "pstack-ui-hearth:local"},
+		{exported, []string{"build-image", "-n"}, "custom:tag"},
+		{exported, []string{"build-image", "--ui", "--tag", "mine:1", "-n"}, "mine:1"},
+		{nil, []string{"build-image", "--ui", "--tag", "pstack:local", "-n"}, "pstack-ui:local"},
+		{nil, []string{"build-image", "--ui", "-n"}, "pstack-ui:local"},
+		// negative control: mark --tag typed whether or not a value follows — this builds over custom:tag.
+		{exported, []string{"build-image", "--ui", "-n", "--tag"}, "pstack-ui:local"},
+	} {
+		if out := build(tc.env, tc.argv...); !strings.Contains(out, "docker build -t "+tc.want+" <context>") {
+			t.Errorf("%v with %v: want a build of %s, got:\n%s", tc.argv, tc.env, tc.want, out)
+		}
+	}
+}
+
 func TestEnvDefaultsUseTheRightNullishness(t *testing.T) {
 	// negative control: read PSTACK_CHALLENGE with `get` instead of `or` — an empty value stops meaning http01.
 	env := func(k string) (string, bool) {

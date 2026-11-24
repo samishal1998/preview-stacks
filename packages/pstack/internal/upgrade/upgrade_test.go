@@ -200,6 +200,76 @@ func TestUpgrade(t *testing.T) {
 		}
 	})
 
+	t.Run("--ui basic over a container UI is typed on the init line", func(t *testing.T) {
+		// The host still reads advanced when the child init runs, and initguard refuses an init that
+		// drops the UI container without --ui typed.
+		// negative control: drop the ` --ui basic` append from PlanUpgrade's resume arm — the line ends at `--orchestrator compose`.
+		r, err := Upgrade(Options{DataDir: realControl(t, initctl.Advanced, initctl.HTTP01), Phase: Resume, UI: initctl.Basic, Runner: quiet(), Log: func(string) {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{
+			"pstack build-image",
+			"pstack init --domain 'preview.example.com' --acme-email 'ops@example.com' --challenge http01 --orchestrator compose --ui basic",
+		}
+		if !reflect.DeepEqual(cmds(r.Steps), want) {
+			t.Errorf("got %v", cmds(r.Steps))
+		}
+	})
+
+	t.Run("a typed --ui or --orchestrator crosses the handoff", func(t *testing.T) {
+		// The second phase is a new process that re-detects from disk: an override that is not on the
+		// handoff line is announced and then not performed.
+		// negative control: leave the handoff Cmd the literal `pstack upgrade --resume` — every case differs.
+		for _, c := range []struct {
+			opts Options
+			want string
+		}{
+			{Options{UI: initctl.Advanced}, "pstack upgrade --resume --ui advanced"},
+			{Options{Orchestrator: spec.Swarm}, "pstack upgrade --resume --orchestrator swarm"},
+			{Options{UI: initctl.Hearth, Orchestrator: spec.Swarm}, "pstack upgrade --resume --ui hearth --orchestrator swarm"},
+		} {
+			c.opts.DataDir, c.opts.Phase, c.opts.Runner, c.opts.Log = realControl(t, initctl.Basic, initctl.HTTP01), Install, quiet(), func(string) {}
+			r, err := Upgrade(c.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Steps[1].Cmd != c.want {
+				t.Errorf("handoff = %q, want %q", r.Steps[1].Cmd, c.want)
+			}
+		}
+	})
+
+	t.Run("the dry-run preview is the plan the handoff runs", func(t *testing.T) {
+		// negative control: drop UI from the preview's PlanArgs — the previewed init line has no `--ui basic`.
+		var said []string
+		_, err := Upgrade(Options{DataDir: realControl(t, initctl.Advanced, initctl.HTTP01), Phase: Install, UI: initctl.Basic, Runner: quiet(), Log: func(l string) { said = append(said, l) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(said, "\n"); !strings.Contains(got, "--orchestrator compose --ui basic (with the existing PSTACK_TOKEN)") {
+			t.Errorf("said:\n%s", got)
+		}
+	})
+
+	t.Run("an unreadable .env is not reported as a host that never ran init", func(t *testing.T) {
+		// A directory in the file's place: unreadable and not ErrNotExist, without needing a non-root
+		// uid the way chmod 0000 would.
+		// negative control: map every ReadFile error to the "is missing" text — "cannot read" is absent.
+		dataDir := t.TempDir()
+		envPath := filepath.Join(dataDir, "control", ".env")
+		if err := os.MkdirAll(envPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err := ReadControlState(dataDir)
+		if _, ok := err.(*Error); !ok {
+			t.Fatalf("err = %v", err)
+		}
+		if msg := err.Error(); !strings.Contains(msg, "cannot read "+envPath) || strings.Contains(msg, "never run") || strings.Count(msg, envPath) != 1 {
+			t.Errorf("message: %s", msg)
+		}
+	})
+
 	t.Run("reads back what init decided, including the two facts that are not in .env", func(t *testing.T) {
 		// negative control: read the challenge from .env (absent → http01) — the dns case fails.
 		dataDir, _ := control(t, "", "")
@@ -522,12 +592,15 @@ func TestUISwitch(t *testing.T) {
 	})
 
 	t.Run("advanced → basic builds nothing — the API already carries the embedded UI", func(t *testing.T) {
-		// negative control: build the UI image for basic too — the list has two entries.
+		// `--ui basic` is typed: the host still reads advanced, and initguard refuses an init that drops
+		// the UI container without it.
+		// negative control: build the UI image for basic too — the list has two entries; or drop the
+		// ` --ui basic` append from PlanUISwitch — the line differs.
 		_, steps, err := SwitchUI(SwitchUIOptions{DataDir: realControl(t, initctl.Advanced, initctl.HTTP01), UI: initctl.Basic, Runner: quiet(), Log: func(string) {}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"pstack init --domain 'preview.example.com' --acme-email 'ops@example.com' --challenge http01 --orchestrator compose"}
+		want := []string{"pstack init --domain 'preview.example.com' --acme-email 'ops@example.com' --challenge http01 --orchestrator compose --ui basic"}
 		if !reflect.DeepEqual(cmds(steps), want) {
 			t.Errorf("got %v", cmds(steps))
 		}

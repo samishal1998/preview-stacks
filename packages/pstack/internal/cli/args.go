@@ -205,6 +205,8 @@ func ParseArgs(argv []string, env func(string) (string, bool)) (*Parsed, *Exit) 
 				p.ExtraDomains = append(p.ExtraDomains, d)
 			}
 		case "--tag":
+			// Typed only with a value: a trailing bare --tag leaves the default in charge.
+			p.Typed["--tag"] = i+1 < len(argv)
 			p.Tag = next(&i, p.Tag)
 		case "--ui-dist":
 			p.UIDist = next(&i, p.UIDist)
