@@ -217,3 +217,30 @@ func TestDeploymentSubdomainsListsSpecEntriesWithoutAGeneratedHost(t *testing.T)
 		t.Fatalf("own = %v", o)
 	}
 }
+
+func TestDeploymentSubdomainsClearWhenUnresolvable(t *testing.T) {
+	s, _ := crServer(t)
+	if _, err := s.hostVars.Put("X", "v", false); err != nil {
+		t.Fatal(err)
+	}
+	spec := "version: 1\nstack: myapp-pr-3\nenv:\n  PREVIEW_DOMAIN: preview.example.com\n  X: ${vars.X}\n" +
+		"compose:\n  file: compose.yml\n  profiles: [web]\naxes: []\n"
+	compose := crCompose
+	if _, err := s.registry.Put("pr-3", spec, registry.PutOptions{ComposeYaml: &compose, Host: s.hostValues()}); err != nil {
+		t.Fatal(err)
+	}
+	crExpect(t, s, "PUT", "/api/deployments/pr-3/subdomains", `{"service":"web","depth":"one"}`, 200)
+	if _, err := s.hostVars.Remove("X"); err != nil {
+		t.Fatal(err)
+	}
+	// The fixture is what it claims: the spec no longer resolves, so turning one on is refused.
+	crExpect(t, s, "PUT", "/api/deployments/pr-3/subdomains", `{"service":"web","depth":"any"}`, 400)
+	// negative control: resolve before the depth == "" branch → 400 and the row stays.
+	got := crExpect(t, s, "PUT", "/api/deployments/pr-3/subdomains", `{"service":"web","depth":null}`, 200)
+	if got["service"] != "web" || got["subdomains"] != nil || got["note"] != "Applies on the next deploy." {
+		t.Fatalf("PUT = %v", got)
+	}
+	if rows, _ := store.DeploymentSubdomains(s.store.DB, "pr-3"); len(rows) != 0 {
+		t.Fatalf("row kept: %v", rows)
+	}
+}

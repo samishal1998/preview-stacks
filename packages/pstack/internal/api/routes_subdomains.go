@@ -123,24 +123,26 @@ func (s *Server) putDeploymentSubdomain(w http.ResponseWriter, r *http.Request, 
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	st, added, err := s.resolveDepAdded(dep.ID, nil)
-	if err != nil {
-		return err
-	}
-	var list []routedService
-	if st.Compose != nil {
-		list = routedServices(st, dep.Dir, added)
-	}
-	i := slices.IndexFunc(list, func(r routedService) bool { return r.name == svc })
-	switch {
-	case depth == "":
-		// Off always clears the row, even one the spec now hides or whose service is gone.
-	case i < 0:
-		writeError(w, 400, svc+" is not a service with a generated host")
-		return nil
-	case list[i].from == "spec":
-		writeError(w, 409, svc+": set in the spec")
-		return nil
+	// Off always clears the row, even one the spec now hides, whose service is gone, or whose spec
+	// no longer resolves: only turning one on reads the spec.
+	if depth != "" {
+		st, added, err := s.resolveDepAdded(dep.ID, nil)
+		if err != nil {
+			return err
+		}
+		var list []routedService
+		if st.Compose != nil {
+			list = routedServices(st, dep.Dir, added)
+		}
+		i := slices.IndexFunc(list, func(r routedService) bool { return r.name == svc })
+		switch {
+		case i < 0:
+			writeError(w, 400, svc+" is not a service with a generated host")
+			return nil
+		case list[i].from == "spec":
+			writeError(w, 409, svc+": set in the spec")
+			return nil
+		}
 	}
 	if err := store.SetDeploymentSubdomain(s.store.DB, dep.ID, svc, depth); err != nil {
 		return err
