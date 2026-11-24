@@ -17,7 +17,7 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
-    "check": "turbo run check",
+    "check": "turbo run build test typecheck",
     "dev": "turbo run dev",
     "release:plan": "publish-kit plan",
     "release:dry": "publish-kit publish --dry-run",
