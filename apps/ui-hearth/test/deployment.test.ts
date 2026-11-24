@@ -5,6 +5,7 @@ import { writeVars } from '../src/vars/store';
 import {
   capLines,
   classifyConflict,
+  containerActions,
   containerState,
   containersWithServices,
   curlFor,
@@ -135,4 +136,17 @@ test('share + curl', () => {
   expect(c).toContain('$PSTACK_TOKEN');
   expect(c).toContain(`it'\\''s`);
   expect(curlFor('https://h', 'GET', '/api/x')).not.toContain('-d');
+});
+
+test('a viewer gets no container verbs and no shell', () => {
+  // negative control: dropping the mayAct gate gives a viewer stop, restart and shell.
+  const c = { id: 'abc', state: 'running', job: false, remote: false };
+  const ids = (mayAct: boolean, o: Partial<typeof c> = {}, hasUrl = true) => containerActions({ ...c, ...o }, { mayAct, locked: false, hasUrl }).map((a) => a.id);
+  expect(ids(true)).toEqual(['stop', 'restart', 'logs', 'shell', 'open']);
+  expect(ids(false)).toEqual(['logs', 'open']);
+  expect(ids(false, { state: 'exited' })).toEqual(['logs']);
+  expect(ids(true, { state: 'exited' })).toEqual(['start', 'restart', 'logs']);
+  expect(ids(true, { remote: true }, false)).toEqual(['logs']);
+  expect(ids(true, { id: 'service:web', state: 'no task running' })).toEqual(['logs']);
+  expect(containerActions(c, { mayAct: true, locked: true, hasUrl: false }).filter((a) => a.disabled).map((a) => a.id)).toEqual(['stop', 'restart']);
 });

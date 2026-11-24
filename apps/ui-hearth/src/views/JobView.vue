@@ -29,7 +29,7 @@ import { api } from '../api';
 import { coreApi } from '../api-core';
 import { deploymentApi } from '../api-deployment';
 import { actionLabel, jobTone, sentence, stamp, took } from '../format';
-import { addLine, countUnverifiable, isTerminal, jobTarget, leakedAxes, logEntries, stepLine, stepState, supersededBy, waitReason, waitText, type LogLine } from '../lib/jobs';
+import { addLine, countUnverifiable, isTerminal, jobTarget, leakedAxes, logEntries, needsReload, stepLine, stepState, supersededBy, waitReason, waitText, type LogLine } from '../lib/jobs';
 import { problem } from '../lib/problem';
 import { useNow } from '../lib/now';
 import { can } from '../lib/users';
@@ -80,7 +80,7 @@ async function load(): Promise<Job | null> {
   }
   error.value = '';
   job.value = r.body.job;
-  if (r.body.job.log?.length && !lines.value.length) lines.value = [...r.body.job.log];
+  if (r.body.job.log?.length && !streaming.value) lines.value = [...r.body.job.log]; // a live stream owns the log
   return r.body.job;
 }
 
@@ -139,6 +139,13 @@ watch(
   { immediate: true },
 );
 onBeforeUnmount(closeStream);
+// No stream (it dropped, or a token session: EventSource sends the cookie only): follow the list poll.
+watch(
+  () => data.jobs,
+  () => {
+    if (!missing.value && needsReload(job.value?.state, streaming.value)) void load();
+  },
+);
 
 // ── acting ──────────────────────────────────────────────────────────────────────────────────────
 const confirmStop = ref(false);

@@ -19,7 +19,7 @@ import {
   HStack,
 } from '@hearth-ui/vue';
 import { deleteSpec, getSpec, putSpec, type SpecDetail } from '../api-specs';
-import { stamp } from '../format';
+import { sentence, stamp } from '../format';
 import { usersOf } from '../lib/specs';
 import MonoTextarea from '../components/MonoTextarea.vue';
 import VerbatimAlert from '../components/VerbatimAlert.vue';
@@ -108,7 +108,7 @@ async function remove(): Promise<void> {
   <HStack direction="column" :gap="4">
     <HPageHeader :title="name" :description="spec?.description ?? (missing ? 'Not found.' : '')" actions-placement="end">
       <template #actions>
-        <HBadge v-if="spec" :label="spec.kind" :tone="spec.kind === 'shared' ? 'warning' : 'neutral'" variant="outline" />
+        <HBadge v-if="spec" :label="sentence(spec.kind)" :tone="spec.kind === 'shared' ? 'warning' : 'neutral'" variant="outline" />
         <HButton variant="secondary" icon="left" label="Specs" @click="router.push('/specs')" />
         <HButton v-if="spec && can('developer', auth)" variant="secondary" label="Use in a deployment" icon="right" @click="router.push(`/submit?spec=${encodeURIComponent(name)}`)" />
         <HButton v-if="spec && can('developer', auth)" variant="secondary" label="Edit" :disabled="!!spec.sourceWithheld || edit.open" @click="startEdit" />

@@ -2,6 +2,7 @@
  * Pure rules for the deployment pages: what state to show, why a control is blocked, how a 409 is
  * read, how a compose log line splits, which URL belongs to a container. No Vue, no DOM.
  */
+import type { MenuAction } from '@hearth-ui/vue';
 import type { DeploymentRow, Runtime, RuntimeContainer, RuntimeRoute } from '@samyx/preview-stacks-client';
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'info';
@@ -135,6 +136,24 @@ export function containerState(c: Pick<RuntimeContainer, 'state' | 'health'>): {
 }
 
 export const sentence = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1).replace(/-/g, ' ') : s);
+
+/** A container row's menu. `mayAct` is developer and up (courtesy, the server decides); `locked` while one verb is in flight. */
+export function containerActions(
+  c: Pick<RuntimeContainer, 'id' | 'state' | 'job' | 'remote'>,
+  o: { mayAct: boolean; locked: boolean; hasUrl: boolean },
+): MenuAction[] {
+  const out: MenuAction[] = [];
+  if (c.id.startsWith('service:')) return [{ id: 'logs', label: 'Logs' }];
+  if (o.mayAct && !c.job && !c.remote) {
+    out.push(c.state !== 'running' ? { id: 'start', label: 'Start', disabled: o.locked } : { id: 'stop', label: 'Stop', disabled: o.locked, danger: true });
+    out.push({ id: 'restart', label: 'Restart', disabled: o.locked });
+  }
+  out.push({ id: 'logs', label: 'Logs' });
+  if (o.mayAct && c.state === 'running' && !c.remote && !c.job) out.push({ id: 'shell', label: 'Shell' });
+  // Only while running: the router label survives a stopped container, so the URL would answer 502.
+  if (c.state === 'running' && o.hasUrl) out.push({ id: 'open', label: 'Open', icon: 'launch' });
+  return out;
+}
 
 // ── logs ────────────────────────────────────────────────────────────────────────────────────────
 

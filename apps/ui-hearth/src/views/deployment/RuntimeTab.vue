@@ -24,9 +24,10 @@ import {
 } from '@hearth-ui/vue';
 import type { DeploymentRow, Runtime, RuntimeContainer } from '@samyx/preview-stacks-client';
 import { deploymentApi } from '../../api-deployment';
-import { toast } from '../../state';
+import { auth, toast } from '../../state';
 import { byLabel } from '../../lib/labels';
-import { containerState, containersWithServices, findingLabel, findingTone, routeTarget, sortFindings, taskOf, urlFor, problemText } from '../../lib/deployment';
+import { can } from '../../lib/users';
+import { containerActions, containerState, containersWithServices, findingLabel, findingTone, routeTarget, sortFindings, taskOf, urlFor, problemText } from '../../lib/deployment';
 
 const props = defineProps<{ id: string; dep: DeploymentRow | null; runtime: Runtime | null; error?: string; loading?: boolean }>();
 const emit = defineEmits<{ refresh: [] }>();
@@ -75,18 +76,7 @@ const byId = (rid: string): RuntimeContainer | undefined => named.value.get(rid)
 
 function actionsFor(row: TableRow): MenuAction[] {
   const c = row.c as RuntimeContainer;
-  const locked = !!busy.value;
-  const out: MenuAction[] = [];
-  if (c.id.startsWith('service:')) return [{ id: 'logs', label: 'Logs' }];
-  if (!c.job && !c.remote) {
-    out.push(c.state !== 'running' ? { id: 'start', label: 'Start', disabled: locked } : { id: 'stop', label: 'Stop', disabled: locked, danger: true });
-    out.push({ id: 'restart', label: 'Restart', disabled: locked });
-  }
-  out.push({ id: 'logs', label: 'Logs' });
-  if (c.state === 'running' && !c.remote && !c.job) out.push({ id: 'shell', label: 'Shell' });
-  // Only while running: the router label survives a stopped container, so the URL would answer 502.
-  if (c.state === 'running' && urlFor(props.runtime, c)) out.push({ id: 'open', label: 'Open', icon: 'launch' });
-  return out;
+  return containerActions(c, { mayAct: can('developer', auth), locked: !!busy.value, hasUrl: !!urlFor(props.runtime, c) });
 }
 
 /** One container verb in flight, as `action:name`: two `docker restart`s racing on one stack is not worth making easy. */

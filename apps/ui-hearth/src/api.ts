@@ -30,15 +30,20 @@ export function noteStatus(path: string, status: number): void {
   unauthorized?.();
 }
 
-export async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Result<T>> {
+/**
+ * `anon` is for share-link calls: no cookie and no bearer, so the `?token=` in the path is the only
+ * credential (the server tries a session first and would answer as the signed-in account), and a
+ * dead link's 401 does not sign the console out.
+ */
+export async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, anon = false): Promise<Result<T>> {
   try {
     const r = await fetch(path, {
       method,
-      credentials: 'same-origin',
-      headers: { ...authHeaders(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      credentials: anon ? 'omit' : 'same-origin',
+      headers: { ...(anon ? {} : authHeaders()), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    noteStatus(path, r.status);
+    if (!anon) noteStatus(path, r.status);
     const parsed = (await r.json().catch(() => ({}))) as T & { error?: string };
     return { ok: r.ok, status: r.status, body: parsed };
   } catch {
