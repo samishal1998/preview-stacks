@@ -162,9 +162,11 @@ type TrafficMeter struct {
 	fetch  Fetcher
 	totals map[string]float64
 	moved  map[string]int64
-	warned bool
-	ok     bool
-	Log    func(string)
+	// sampled is true once one read has succeeded: only then is an unseen router a new one.
+	sampled bool
+	warned  bool
+	ok      bool
+	Log     func(string)
 }
 
 var metricLine = regexp.MustCompile(`router="([^"@]+)(?:@[^"]*)?"[^}]*}\s+([0-9.e+]+)`)
@@ -236,11 +238,16 @@ func (m *TrafficMeter) Sample(now int64) {
 	}
 	for router, total := range next {
 		// Strictly greater: a counter reset (Traefik restarted) reads lower and is a new baseline.
-		if prev, seen := m.totals[router]; seen && total > prev {
+		// A router with no series last time has just had its first request (Traefik creates the
+		// series then), so that is activity too — except on the meter's own first sample, where
+		// every router is new and nothing is known about when it was visited.
+		prev, seen := m.totals[router]
+		if (seen && total > prev) || (!seen && m.sampled && total > 0) {
 			m.moved[router] = now
 		}
 	}
 	m.totals = next
+	m.sampled = true
 }
 
 // LastActivity is when any of these routers last saw a request (epoch ms), or 0 if never since boot.
