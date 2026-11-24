@@ -211,9 +211,9 @@ const rows = computed<TableRow[]>(() =>
 );
 const rowActions = (row: TableRow): MenuAction[] => {
   const n = byId(row.id);
-  if (!manage.value) return [{ id: 'deliveries', label: 'Deliveries', icon: 'clock' }];
+  if (!manage.value) return [{ id: 'deliveries', label: 'Deliveries', icon: 'history' }];
   return [
-    { id: 'deliveries', label: 'Deliveries', icon: 'clock' },
+    { id: 'deliveries', label: 'Deliveries', icon: 'history' },
     { id: 'test', label: 'Send test', icon: 'send', disabled: testing.value !== null },
     { id: 'toggle', label: n?.enabled ? 'Disable' : 'Enable', icon: n?.enabled ? 'pause' : 'play' },
     { id: 'remove', label: 'Remove', danger: true, separatorBefore: true, icon: 'trash' },

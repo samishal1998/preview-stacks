@@ -113,7 +113,7 @@ function download(): void {
 
 <template>
   <HEmptyState v-if="!dep" title="Unavailable" description="The spec has not resolved." icon="alert" />
-  <HEmptyState v-else-if="!hasCompose" title="No compose section" description="Nothing to read logs from." icon="alert" />
+  <HEmptyState v-else-if="!hasCompose" title="No compose section" description="Nothing to read logs from." icon="file" />
 
   <HStack v-else direction="column" :gap="3">
     <HStack direction="row" :gap="3" wrap align="end" style="--h-choice-height: var(--h-control-height)">

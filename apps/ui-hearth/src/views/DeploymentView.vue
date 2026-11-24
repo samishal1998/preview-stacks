@@ -226,7 +226,7 @@ const timeline = computed<TimelineItem[]>(() =>
     <template #logs><DeploymentLogs :id="id" :dep="dep" :runtime="runtime" /></template>
 
     <template #jobs>
-      <HEmptyState v-if="!timeline.length" title="No jobs for this deployment" icon="clock" />
+      <HEmptyState v-if="!timeline.length" title="No jobs for this deployment" icon="history" />
       <HTimeline v-else :items="timeline" label="Jobs" />
     </template>
 
