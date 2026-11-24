@@ -19,14 +19,23 @@ const routed = ref<RoutedService[]>([]);
 /** The service whose wildcard is saving. */
 const saving = ref('');
 const mayWrite = computed(() => can('developer'));
-const subPath = (): string => `/api/deployments/${encodeURIComponent(dep.id)}/subdomains`;
+const subPath = (id = dep.id): string => `/api/deployments/${encodeURIComponent(id)}/subdomains`;
 
 // ponytail: a failed read hides the section (as an older server's 404 should); surface it if that hides real faults.
 async function loadRouted(): Promise<void> {
-  const r = await api.get<RoutedService[]>(subPath());
-  routed.value = r.ok && Array.isArray(r.body) ? r.body : [];
+  const id = dep.id;
+  const r = await api.get<RoutedService[]>(subPath(id));
+  // Another deployment was opened mid-read: its rows must not land under this one.
+  if (dep.id === id) routed.value = r.ok && Array.isArray(r.body) ? r.body : [];
 }
-watch(() => dep.id, () => void loadRouted(), { immediate: true });
+watch(
+  () => dep.id,
+  () => {
+    routed.value = [];
+    void loadRouted();
+  },
+  { immediate: true },
+);
 
 async function setDepth(s: RoutedService, v: string): Promise<void> {
   const depth = toDepth(v);

@@ -119,7 +119,8 @@ async function importEntries(secret: boolean, pairs: VarPair[]): Promise<void> {
   const noun = secret ? 'secret' : 'variable';
   const stored = pairs.length - failed.length;
   if (failed.length) {
-    listError.value = `Stored ${stored} of ${pairs.length}. Failed: ${failed.join(', ')}.`;
+    // A toast, not listError: the reload below would clear that before anyone read it.
+    toast('error', `Stored ${stored} of ${pairs.length}. Failed: ${failed.join(', ')}.`);
   } else {
     listError.value = '';
     toast('ok', `Stored ${stored} ${noun}${stored === 1 ? '' : 's'}.`);

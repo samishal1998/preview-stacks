@@ -15,7 +15,7 @@ import { exploreUrl, showGrafana, stackQuery, stackServices } from '../composabl
 import { settings } from '../composables/useSettings';
 import { sentence } from '../composables/useFormat';
 import { useRoute, useRouter } from 'vue-router';
-import { dep, isShared, loadDetail, openDeployment } from '../composables/useDeployment';
+import { dep, isShared, loadDetail, openDeployment, row } from '../composables/useDeployment';
 import {
   act,
   actionError,
@@ -81,6 +81,12 @@ watch(
   },
   { immediate: true },
 );
+
+// Nothing else re-reads the detail, so Busy and Asleep would outlive the job. The shell polls the
+// list row; re-read when it flips. Two sources, so it fires on a change and not on every poll.
+watch([() => row.value?.busy, () => !!row.value?.asleep], () => {
+  if (dep.detail) void loadDetail();
+});
 
 /**
  * The whole stack in Grafana. Loki can only be asked by service name, and only /runtime knows them,

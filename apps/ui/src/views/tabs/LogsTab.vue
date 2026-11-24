@@ -224,7 +224,11 @@ function startFollow(): void {
       liveLines.value.splice(0, liveLines.value.length - MAX_FOLLOW_LINES);
     }
   };
-  source.onerror = () => stopFollow();
+  // Refused (a token-only session gets a 401 here) or cut mid-stream: say so, as `done` does.
+  source.onerror = () => {
+    liveLines.value.push('— stream disconnected —');
+    stopFollow();
+  };
 }
 
 function toggleFollow(): void {
