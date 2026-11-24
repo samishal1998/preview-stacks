@@ -104,8 +104,8 @@ One package per responsibility (44 of them), named as the reference's files were
 
 | File | Responsibility |
 |---|---|
-| `api` | HTTP API + UI host. Routes live in `routes_<area>.go` (auth, config, control, customroutes, deploy, domains, forward, grafana, logging, openapi, probe, scaler, settings, signals, stats, tls) plus the ordered if-chain in `routes.go`; `principal.go` is the gate, `permissions.go` the role table, `sse.go`/`ws.go` the streams, `loki_apply.go` the Loki settings job, `pressure.go` and `prune.go` the node-pressure guards the stats loop runs, `forward.go` the proxy to another host. **The route inventory is `api/openapi.yaml`** (`openapi_coverage_test.go` fails in both directions) **plus `permissions.go`** (`permissions_test.go` walks the chain). Owns the `:id` → spec-variable binding. |
-| `apicli` | The generated `pstack api` tree (`zz_generated.go`, `oascmd.lock.json`). Regenerate with `go generate ./packages/pstack/internal/apicli`, never with `--on-drift` in an unrelated edit; a deliberate breaking change uses `--on-drift=all` once (apicli.go header). `OperationCount` (108) is a constant a test checks against the lock file. |
+| `api` | HTTP API + UI host. Routes live in `routes_<area>.go` (auth, config, control, customroutes, deploy, domains, forward, grafana, logging, openapi, probe, scaler, settings, signals, stats, subdomains, tls) plus the ordered if-chain in `routes.go`; `principal.go` is the gate, `permissions.go` the role table, `sse.go`/`ws.go` the streams, `loki_apply.go` the Loki settings job, `pressure.go` and `prune.go` the node-pressure guards the stats loop runs, `forward.go` the proxy to another host. **The route inventory is `api/openapi.yaml`** (`openapi_coverage_test.go` fails in both directions) **plus `permissions.go`** (`permissions_test.go` walks the chain). Owns the `:id` → spec-variable binding. |
+| `apicli` | The generated `pstack api` tree (`zz_generated.go`, `oascmd.lock.json`). Regenerate with `go generate ./packages/pstack/internal/apicli`, never with `--on-drift` in an unrelated edit; a deliberate breaking change uses `--on-drift=all` once (apicli.go header). `OperationCount` (111) is a constant a test checks against the lock file. |
 | `cli` + `cmd/pstack` | Arg parsing (`args.go`, the usage text byte for byte), command dispatch (`run.go`), per-command help and completion (`commands.go`, `completion.go`), the init silent-revert guard (`initguard.go`), **exit codes**, the `serve` loopback interlock, `healthcheck`. `main.go` is one call. Logic belongs in the package, not here. |
 | `jobs` | In-memory job registry: one RUNNING job per key plus a queue one deep where the newest supersedes the queued one, a global concurrency cap (`PSTACK_MAX_JOBS`, 4), bounded to 50 transcripts, subscriber fan-out outside the lock, cancellation per job and per stack. `loki-apply` is its one non-deployment action. |
 | `registry` | The deployment registry — a directory of YAML per deployment. Deliberately not a database (invariant 10). |
@@ -137,7 +137,7 @@ One package per responsibility (44 of them), named as the reference's files were
 
 | File | Responsibility |
 |---|---|
-| `store` | SQLite (`<dataDir>/db/pstack.db`) + 12 migrations, 16 tables (migration 7 replaced `sso_config`). Append to `Migrations`; never edit a shipped one. Inside `Tx` use only the handed `Querier` (one pooled connection). |
+| `store` | SQLite (`<dataDir>/db/pstack.db`) + 13 migrations, 17 tables (migration 7 replaced `sso_config`). Append to `Migrations`; never edit a shipped one. Inside `Tx` use only the handed `Querier` (one pooled connection). |
 | `auth` | Accounts, sessions, personal tokens — and the SSO side of accounts: the stored provider, the `(provider, subject)` links, and `SsoSignIn`. Argon2id with a PHC codec that PARSES m/t/p (`phc.go`); sessions and tokens stored as SHA-256. `SessionHashUser` serves the Grafana cookie. |
 | `sso` | The OIDC/OAuth2 protocol, and only that: presets, discovery (cached per `Client`), PKCE, the token exchange, ID-token verification (RS256/ES256, stdlib), claim mapping, the `TransientStore`. Touches no accounts. |
 | `hostvars` | Host-level `${vars.*}` / `${secrets.*}`. |
@@ -215,7 +215,10 @@ sessions, tokens, notifier registrations and deliveries, terminal audit, host va
 (`sso_config`, `sso_links`, `sso_state`, `sso_providers`), runtime `settings`, `loki_config`
 (one row: what an operator SAVED, not what Loki runs, plus a `previous_*` undo record for one
 apply), `custom_routes` (which deployment each custom route points at: the operator's mapping,
-not what Traefik serves), `forward_config` (one row: where the operator chose to forward;
+not what Traefik serves; its `subdomains` column is the route's wildcard depth),
+`deployment_subdomains` (a deployment's per-service wildcard depth an operator turned on from the
+API; a spec entry for the same service wins),
+`forward_config` (one row: where the operator chose to forward;
 `last_ok_at` is informational, never consulted), `scaler_config` (one row: the worker scaler's
 preset, variables, bounds and cloud credentials, plus a mirror of the scaler's ownership and lock
 record kept only so `PUT /api/scaler` can answer 409 across a restart — `/state/scaler.json` is the
@@ -413,8 +416,7 @@ test.** Patterns to copy, in order of how much they prove:
 Assert on `Outcome.Steps` (phase / ok / message), not on printed output — `Report()` is presentation.
 Every Go test function carries a `// negative control: <the mutation that fails it>` line (rule 17).
 A test racing an async job orders its inputs, never sleeps: `TestLokiApplyCarriesASupersededSave`
-failed 49/50 under `-cpu=1` until it waited for the first job's first docker command (fix on
-`claude/fix-flaky-loki-apply-test`, not yet merged).
+failed 49/50 under `-cpu=1` until it waited for the first job's first docker command.
 
 ### The rule that matters most
 
@@ -697,9 +699,9 @@ are fine. Several agents may share the workspace: touch only your own branch's c
 
 **Never commit** `packages/conformance/golden/host/db/pstack.db-shm`/`-wal` (conformance leaves
 them, `.gitignore` does not), anything under `.superpowers/`, `.claude/settings.local.json` (the
-owner's local permission allowlist), or a credential: `dns_token`, `*.token`, `.npmrc`,
-`hetzner*.yml` and other generated cloud-configs, config exports in every spelling — the dot form
-`.config.<x>.yaml` slips past `.gitignore`'s dash globs. Still tracked on main and the owner's to
+owner's local permission allowlist), or a credential: `dns_token` and `.dns_token`, `*.token`,
+`.npmrc`, `hetzner*.yml`/`.yaml` and other generated cloud-configs, config exports in every
+spelling. Still tracked on main and the owner's to
 resolve: `sso-oidc-handoff-spec.md`; leave it and add no siblings.
 
 ## Agent workflow for large changes
@@ -720,11 +722,11 @@ recoveries: the `pstack-plan-build` and `pstack-ship-stack` skills.
 **Only when the owner asks** — never tag, publish or run `release:publish` on your own. Mechanics:
 the `pstack-release` skill.
 
-1. `bunx publish-kit bump patch|minor` bumps `apps/ui` and `packages/client` only; hand-edit
-   `packages/pstack/package.json` (private, skipped by publish-kit) to match. It is the version of
-   record, what the binary reports, and never published; `verify` asserts the tag against all
-   three. `packages/pstack/CHANGELOG.md`'s `## Unreleased` becomes `## X.Y.Z — <date>`; fix
-   "Unreleased" banners in `docs/`; grep for the old version.
+1. `bunx publish-kit bump patch|minor` bumps `apps/ui`, `apps/ui-hearth` and `packages/client`
+   only; hand-edit `packages/pstack/package.json` (private, skipped by publish-kit) to match. It is
+   the version of record, what the binary reports, and never published; `verify` asserts the tag
+   against all four. `packages/pstack/CHANGELOG.md`'s `## Unreleased` becomes `## X.Y.Z — <date>`;
+   fix "Unreleased" banners in `docs/`; grep for the old version.
 2. `bun run check` green; a release branch and PR through `but`; merge.
 3. `but` cannot tag: `gh api` `POST repos/{o}/{r}/git/tags` (annotated), then `POST git/refs` for
    `refs/tags/vX.Y.Z`. That ref triggers `.github/workflows/release.yml`: `verify` (lockstep, Go
@@ -734,9 +736,10 @@ the `pstack-release` skill.
 4. **A green npm job is not a publish:** `--missing-only` can report "0 package(s), 2 skipped".
    Read the log's `N package(s)` and `npm view`. Since 0.38.0 CI's `NPM_TOKEN` is rejected (bun
    falls back to web auth, hangs ~5 min, fails "does not exist in this registry"); 0.38.0–0.39.1
-   were hand-published and 0.40.0 is not on npm. The fix is the owner's — a granular automation
-   token, `gh secret set NPM_TOKEN` — then `gh workflow run release.yml --ref vX.Y.Z -f
-   npm_only=true`. Agents never handle credentials.
+   were hand-published and 0.40.0 is not on npm. Rotating the token does not help: npm no longer
+   accepts that token type. The standing path is the owner's hand publish from an export of the
+   tagged tree (`bunx publish-kit publish --missing-only`), then `verify-npm.sh` (exit 2). Trusted
+   publishing (OIDC) is the fix and is not built. Agents never handle credentials.
 
 ## Working style in this repo
 

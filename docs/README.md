@@ -37,7 +37,7 @@ browser); the version-control rules are in AGENTS.md.
 
 ## The documents
 
-### [`usage.md`](usage.md) — the task-oriented guide (~3500 lines)
+### [`usage.md`](usage.md) — the task-oriented guide (~4400 lines)
 
 The longest document and the one to search first. Written as a walk-through: install, write a spec,
 add an isolation axis, deploy, read the step report, tear down, and then **deliberately sabotage a
@@ -60,7 +60,7 @@ the web UI. Then, one section per thing a host grows into:
 | 7g | **the worker scaler**: `init --scaler on`, the five presets and custom ones, the network and firewall rules, what it adds and removes, and the two rules for running your own | 0.46.0 |
 | 10 | **runtime settings** — the job cap and the default role, changeable without a restart | 0.33.0 |
 
-### [`control-plane.md`](control-plane.md) — the architecture (~1500 lines)
+### [`control-plane.md`](control-plane.md) — the architecture (~1700 lines)
 
 Why the control plane is shaped the way it is: the CLI/API split (and why `init` can never move into
 the API), the registry as a cache of intent rather than a state store, what SQLite is allowed to
@@ -78,7 +78,7 @@ The worked example is Hetzner + cloud-init, but the reasoning is provider-agnost
 which ports must be open, HTTP-01 vs DNS-01 and the rate limit that decides between them, the
 socket-exposure tradeoff, and what to check when the certificate never arrives.
 
-### [`webhook-events.md`](webhook-events.md) — every event a notifier receives (~450 lines)
+### [`webhook-events.md`](webhook-events.md) — every event a notifier receives (~630 lines)
 
 The envelope, headers, and a worked signature-verification receiver. Delivery semantics: at-least-
 once, the retry schedule, per-notifier queueing, and redelivery. Then a catalogue of **all 42 events** with
@@ -168,6 +168,13 @@ Shipped in 0.45.0; where the build differs is at the top. The thirteen-task buil
 asleep, down). Forwarding makes a host pass its deploy API, and visitor requests for previews it no
 longer serves, to another host, so CI and visitors keep working while DNS moves. Written after the 2026-11-02 move of preview.hou-clou.dev was done by hand.
 Built for 0.46.0; where the build differs is at the top. The eight-task build plan is [`migrate-forward-plan.md`](migrate-forward-plan.md).
+
+### [`subdomain-tls-design.md`](subdomain-tls-design.md) — HTTPS and wake for wildcard subdomains
+
+A `compose.subdomains` subtree, and its custom-route mirror, gets a certificate on a DNS-01 host
+(other modes say why there is none), wakes a sleeping stack at any depth, and is refused when its
+host is a served domain or a control hostname. Shipped in 0.46.0. The five-task build plan is
+[`subdomain-tls-plan.md`](subdomain-tls-plan.md).
 
 ### [`swarm-local-testing.md`](swarm-local-testing.md) — a real cluster on a laptop
 

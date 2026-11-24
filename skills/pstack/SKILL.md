@@ -303,6 +303,7 @@ PSTACK_FROM_TOKEN=… PSTACK_TO_TOKEN=… \
   pstack migrate --from https://api.<A's domain> --to https://api.<B's domain> [<id>...] [--sleep-source]
 ```
 
+- **A must run 0.46.0 or later** for `pstack forward`: run `pstack upgrade` on A first.
 - **Forwarding** passes every `/api/deployments` and `/api/jobs` request to B after A's own role
   check, with B's token in place of the caller's, so CI keeps deploying against A and the jobs run
   on B. A visitor request for a preview hostname A does not serve goes to B too; one asleep on A is

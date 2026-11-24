@@ -1,5 +1,72 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Client:** `deployments.subdomains(id)` and `deployments.setSubdomains(id, service, depth)`;
+  `deployments.logs()` takes `until`; `notifiers.meta()` types each type's `fields`.
+
+### Changed
+
+- **CLI:** `route`, `forward`, `migrate`, `pull` and `push` refuse `-n` with exit 3. They have no
+  dry run and used to run for real.
+- **CLI:** `build-image --ui` ignores an exported `PSTACK_IMAGE`, which names the control image. Only
+  a typed `--tag` renames the UI image.
+- **Login** runs at most four password checks at once; the rest wait. A burst of login requests can
+  no longer exhaust the host's memory.
+
+### Fixed
+
+- **Jobs:** a job's record turns terminal only once its last transcript line is written and its
+  stack is free. A client that waited for a job and at once replaced or deleted the deployment
+  could get a 409 "has a job in flight". A cancel that arrives as a job ends answers 409, not
+  "cancelled".
+- **Deployments:** a rejected replacement spec no longer deletes the stored deployment; the spec is
+  checked before anything is written.
+- **Sleep:** `sleep.idle` counts a preview's first request as activity. It was ignored, so a
+  preview could sleep within a minute of its first visit.
+- **Subdomains:** turning a service's subdomains off works when the deployment's spec no longer
+  resolves.
+- **Secrets:** a step message cut at 300 characters no longer shows the start of a host secret or
+  URL password that straddled the cut.
+- **CLI:** `pstack ui basic` and `pstack upgrade --ui basic` work on a host running the advanced or
+  Hearth UI; init's own guard refused them. `pstack upgrade --ui <mode>` and `--orchestrator <mode>`
+  reach the second phase instead of being dropped.
+- **CLI:** against a host too old to have a route, `forward`, `route`, `migrate`, `pull` and `push`
+  say the host is older than this build instead of `pstack: not found`. An unreadable `control/.env`
+  is reported as that, not as a host that never ran `init`. A failed `build-image` shows the end of
+  docker's output, where the cause is.
+- **Advanced UI:**
+  - a deployment page drops Busy or Asleep when the job ends, so Deploy and Verify come back;
+  - a partly failed variable import keeps its failure message;
+  - the routing editor cannot show one file's contents under another's name;
+  - a control container's Restart asks first;
+  - a dropped log Follow says so;
+  - the Subdomains table clears between deployments;
+  - the Config tab counts only named variables.
+- **Hearth UI:**
+  - a job page whose stream dropped, or opened with a token sign-in, re-reads until the job ends;
+  - viewers are not offered Start, Stop, Restart or Shell;
+  - a refused role or "Run previews on" change shows the real value again;
+  - a failed S3 switch reports beside its button;
+  - Jobs search matches the Action column and labels read in sentence case.
+- **Both UIs:** a share link opens in a browser signed in to the console. The swarm join token's 403
+  says maintainer.
+- **Basic UI:** a failed re-read of a followed job no longer marks it failed and stops polling; only
+  the API's own 404 does.
+- **Client:** `waitForReady` honours a short `timeoutMs` instead of overshooting by up to 30 s;
+  `verifyWebhook` reads signature headers from a plain record in any case.
+
+### Internal
+
+- The conformance ratchet fails on any failed test or a file that does not load, and names it. The
+  `down` preempts test no longer asserts on two races. `bun run check` runs each suite once. turbo
+  rebuilds the binary after an edit to `openapi.yaml` or a scaler preset.
+- `.gitignore` and the never-commit gate cover `.dns_token` and `hetzner*.yaml`.
+- Release skill: npm is the owner's hand publish (npm no longer accepts the CI token type); an RC
+  hand publish passes `--tag next`.
+
 ## 0.46.1 — 2026-11-15
 
 ### Fixed

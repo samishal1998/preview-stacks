@@ -3283,6 +3283,9 @@ The blocks in this section need two hosts, so they are illustrative, not capture
 
 ### Forwarding
 
+`pstack forward` needs A on 0.46.0 or later. On an older A, run `pstack upgrade` there first
+([Upgrading a host](#upgrading-a-host)).
+
 ```bash
 # against A
 export PSTACK_API_URL=https://api.preview.example.com
@@ -3416,6 +3419,8 @@ pr-107  running  not on target
 > hooks either.
 
 ### The cutover
+
+A must run 0.46.0 or later before step 2 (`pstack upgrade` on A).
 
 1. `pstack pull config` on A, `pstack push config` on B: accounts, registries, routing, settings.
    B must answer on A's domain.
@@ -4027,7 +4032,7 @@ Every teardown step is recorded non-fatally, so `down` in practice returns 0 or 
 | Flag | Applies to | Effect |
 |---|---|---|
 | `-f`, `--file <path>` | all but `init` `serve` | spec file. Default `preview.yml`. |
-| `-n`, `--dry-run` | `up` `down` `verify` `init` | print each step, execute nothing. Prints step **labels**, not shell commands. **A green dry-run proves ordering, never absence** — `requires` asserts and `init`'s preconditions are skipped and report ok, so `init -n` says nothing about whether Docker or the control image exist. |
+| `-n`, `--dry-run` | `up` `down` `verify` `init` | print each step, execute nothing. Prints step **labels**, not shell commands. **A green dry-run proves ordering, never absence** — `requires` asserts and `init`'s preconditions are skipped and report ok, so `init -n` says nothing about whether Docker or the control image exist. `route` `forward` `migrate` `pull` `push` have no dry run and refuse `-n` (exit 3). |
 | `-v`, `--verbose` | all | echo each command as `$ <cmd>` plus its stdout/stderr, indented `\|`. Ignored under `--dry-run`. |
 | `-q`, `--quiet` | all | narrower than it sounds: on its own it suppresses only the `stack: …` header. Step lines (`→ …`) and the final report **always print**. Combined with `-n` it also drops the `[dry-run]` lines. |
 | `--set K=V` | all | define/override a spec variable; repeatable. Wins over the ambient environment, but a key the spec's own `env:` defines still wins over `--set`. |
