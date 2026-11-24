@@ -121,14 +121,26 @@ async function loadLive(): Promise<void> {
 void loadList();
 void loadLive();
 
+/** Bumped by anything that changes what is open, so a late read cannot land under another name. */
+let openSeq = 0;
+function dropRead(): void {
+  openSeq++;
+  loadingFile.value = false;
+}
+
 async function open(name: string): Promise<void> {
+  const mine = ++openSeq;
   openName.value = name;
+  // Emptied first: a failed read must not leave the previous file's contents under this name.
+  draft.value = '';
+  original.value = '';
   loadingFile.value = true;
   fileError.value = '';
   withheld.value = false;
   confirmDelete.value = '';
   // Authenticated: dynamic config holds basic-auth hashes and forward-auth URLs.
   const r = await api.getAuthed<RoutingReadResponse>(`/api/routing/${encodeURIComponent(name)}`);
+  if (mine !== openSeq) return;
   loadingFile.value = false;
   if (!r.ok) {
     fileError.value = problem(r, 'open this file');
@@ -145,6 +157,7 @@ async function open(name: string): Promise<void> {
 }
 
 function startNew(): void {
+  dropRead();
   openName.value = '';
   newName.value = '';
   draft.value = STARTER;
@@ -154,6 +167,7 @@ function startNew(): void {
 }
 
 function close(): void {
+  dropRead();
   openName.value = null;
   draft.value = '';
   original.value = '';
@@ -168,19 +182,24 @@ async function save(): Promise<void> {
   }
   saving.value = true;
   fileError.value = '';
-  const r = await api.put<RoutingWriteResponse>(`/api/routing/${encodeURIComponent(name)}`, {
-    content: draft.value,
-  });
+  const seq = openSeq;
+  const sent = draft.value;
+  const r = await api.put<RoutingWriteResponse>(`/api/routing/${encodeURIComponent(name)}`, { content: sent });
   saving.value = false;
+  // Another file was opened while this one saved: the editor is that file's now.
+  const moved = seq !== openSeq;
   if (!r.ok) {
     // Rendered verbatim: the server's message names the unknown section or the YAML error, which is
     // the whole diagnosis.
-    fileError.value = problem(r, 'save this file');
+    if (moved) toast('error', problem(r, `save ${name}`));
+    else fileError.value = problem(r, 'save this file');
     return;
   }
   if (r.body.previous) undo.value = { name, content: r.body.previous };
-  original.value = draft.value;
-  openName.value = name;
+  if (!moved) {
+    original.value = sent;
+    openName.value = name;
+  }
   toast('ok', `Saved ${name}.`);
   void loadList();
 }
@@ -188,6 +207,7 @@ async function save(): Promise<void> {
 async function revert(): Promise<void> {
   const u = undo.value;
   if (!u) return;
+  dropRead();
   draft.value = u.content;
   openName.value = u.name;
   await save();

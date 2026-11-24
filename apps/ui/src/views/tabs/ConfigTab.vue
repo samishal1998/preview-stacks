@@ -7,11 +7,11 @@ import { computed } from 'vue';
 import { sentence } from '../../composables/useFormat';
 import { applyVars, dep, persistVars, row } from '../../composables/useDeployment';
 
-import { conflictingVars } from '../../composables/useVars';
+import { conflictingVars, namedCount } from '../../composables/useVars';
 import VarEditor from '../../components/VarEditor.vue';
 
 /** A count, not the raw query string — `?PR=7&REGION=eu` beside a button is machine talk. */
-const varCount = computed(() => Object.keys(dep.vars ?? {}).length);
+const varCount = computed(() => namedCount(dep.vars));
 
 const storedVars = computed(() => row.value?.vars);
 const storedList = computed(() => Object.entries(storedVars.value ?? {}));
@@ -42,7 +42,7 @@ const clashes = computed(() => conflictingVars(dep.vars, storedVars.value));
       <div class="row" style="margin-top: var(--s3)">
         <button class="primary" @click="applyVars">Apply &amp; reload</button>
         <span class="mute" style="font-size: var(--t-xs)">
-          {{ varCount ? `${varCount} variable${varCount === 1 ? '' : 's'}` : 'no variables' }}
+          {{ varCount ? `${varCount} variable${varCount === 1 ? '' : 's'}` : 'none set here' }}
         </span>
       </div>
 

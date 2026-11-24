@@ -86,10 +86,13 @@ async function request<T>(
   if (method !== 'GET') headers['content-type'] = 'application/json';
   // 0.10.0: every route requires auth, reads included. A bearer in Settings rides on everything;
   // with none set, the session cookie (attached automatically, same-origin) carries the request.
-  if (settings.token) headers.authorization = `Bearer ${settings.token}`;
+  // A share link's request is the link's alone: the server tries a bearer and the session cookie
+  // before `?token=`, so a signed-in operator opening a link would be answered as themselves.
+  if (settings.token && !publicToken) headers.authorization = `Bearer ${settings.token}`;
   try {
     const res = await fetch(url(path), {
       method,
+      credentials: publicToken ? 'omit' : 'same-origin',
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -102,7 +105,8 @@ async function request<T>(
     }
     // Auth expiry is a global event, not a per-panel error. Login/me are exempt so the login page
     // probing its own state does not loop.
-    if (res.status === 401 && !path.startsWith('/api/auth/')) unauthorizedHook?.();
+    // Nor is a share link's 401: an expired link must not sign the console out.
+    if (res.status === 401 && !path.startsWith('/api/auth/') && !publicToken) unauthorizedHook?.();
     if (parsed === null && raw) {
       return { status: res.status, ok: res.ok, body: {} as T & { error?: string }, raw, notJson: true };
     }

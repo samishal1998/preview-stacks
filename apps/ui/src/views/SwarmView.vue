@@ -93,7 +93,7 @@ async function reveal(): Promise<void> {
   const r = await api.getText(`/api/swarm/join?${q}`);
   revealing.value = false;
   if (r.status === 403) {
-    joinError.value = 'The join token is admin-only.';
+    joinError.value = 'Maintainer only.';
     return;
   }
   if (r.status === 409) {

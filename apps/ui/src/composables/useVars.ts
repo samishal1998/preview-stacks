@@ -50,6 +50,9 @@ export function pairsFromRecord(rec: Record<string, string> | undefined): VarPai
   return pairs.length ? pairs : [{ k: '', v: '' }];
 }
 
+/** Rows with a name. The editor always keeps a blank one, which is not a variable. */
+export const namedCount = (pairs: VarPair[]): number => pairs.filter((e) => e.k).length;
+
 export function recordFromPairs(pairs: VarPair[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of pairs) if (e.k) out[e.k] = e.v;

@@ -545,7 +545,8 @@ async function deletePreset(): Promise<void> {
                   variant="ghost"
                   :pending="restarting === c.service"
                   :disabled="restarting !== ''"
-                  @click="restart(c.service)"
+                  :confirm="`Restart ${c.service}?`"
+                  @run="restart(c.service)"
                 >
                   Restart
                 </ActionButton>
