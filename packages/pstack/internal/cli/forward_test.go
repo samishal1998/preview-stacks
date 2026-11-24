@@ -110,3 +110,44 @@ func TestForwardOff(t *testing.T) {
 		t.Fatalf("calls: %+v", c)
 	}
 }
+
+func TestAPINotFoundNamesAnOlderHost(t *testing.T) {
+	// negative control: drop the `not found` arm in apiError — stderr is `pstack: not found` and
+	// this fails; match any 404 instead of the exact text — `no such route: x` grows the hint and
+	// this fails.
+	srv, _ := routeAPI(t, map[string]answer{"PUT /api/forward": {404, `{"error":"not found"}`}})
+	code, _, errOut := runForward(t, fwEnv(srv.URL), "forward", "set", "https://api.b")
+	if code != 1 || !strings.Contains(errOut, "older version") {
+		t.Fatalf("catch-all 404: exit %d, err %q", code, errOut)
+	}
+	srv, _ = routeAPI(t, map[string]answer{"DELETE /api/custom-routes/x": {404, `{"error":"no such route: x"}`}})
+	code, _, errOut = runForward(t, fwEnv(srv.URL), "route", "rm", "x")
+	if code != 1 || errOut != "pstack: no such route: x\n" {
+		t.Fatalf("a resource 404: exit %d, err %q", code, errOut)
+	}
+}
+
+func TestDryRunIsRefusedWhereThereIsNone(t *testing.T) {
+	// negative control: drop the -n refusal in run() — `forward off -n` deletes the forward, exits
+	// 0 and this fails.
+	srv, calls := routeAPI(t, map[string]answer{
+		"DELETE /api/forward":                {200, `{"deleted":true}`},
+		"DELETE /api/custom-routes/checkout": {200, `{"deleted":true}`},
+		"GET /api/forward":                   {200, "null"},
+	})
+	for _, argv := range [][]string{
+		{"forward", "off", "-n"},
+		{"forward", "--dry-run"},
+		{"route", "rm", "checkout", "-n"},
+		{"pull", "config", "-o", t.TempDir() + "/c", "-n"},
+		{"push", "config", "-i", t.TempDir() + "/c", "-y", "-n"},
+	} {
+		code, out, errOut := runForward(t, fwEnv(srv.URL), argv...)
+		if code != ExitUsage || out != "" || !strings.Contains(errOut, argv[0]+" has no dry run") {
+			t.Errorf("%v: exit %d, out %q, err %q", argv, code, out, errOut)
+		}
+	}
+	if c := calls(); len(c) != 0 {
+		t.Fatalf("calls: %+v", c)
+	}
+}

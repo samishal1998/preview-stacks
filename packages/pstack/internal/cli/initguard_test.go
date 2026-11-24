@@ -247,3 +247,31 @@ func TestAScalerHostRefusesDroppingTheScaler(t *testing.T) {
 		t.Errorf("PSTACK_SCALER=on keeps it: %+v", got)
 	}
 }
+
+// `pstack ui basic` and `pstack upgrade --ui basic` run an init line that drops the UI container on
+// purpose. The guard reads the host as it still is, with that container.
+func TestSwitchingToTheBasicUIPassesTheGuard(t *testing.T) {
+	// negative control: drop the ` --ui basic` append in upgrade.PlanUISwitch (or in PlanUpgrade's
+	// resume arm) — the line is refused as "the web UI".
+	for _, from := range []initctl.UI{initctl.Advanced, initctl.Hearth} {
+		host := &upgrade.ControlState{Token: "t", Challenge: initctl.HTTP01, UI: from, Orchestrator: spec.Compose}
+		target := *host
+		target.UI = initctl.Basic
+		switched := upgrade.PlanUISwitch(&target)
+		resumed := upgrade.PlanUpgrade(upgrade.PlanArgs{Phase: upgrade.Resume, Target: "0.0.0", State: &target, UI: initctl.Basic})
+		for _, step := range []upgrade.Step{switched[len(switched)-1], resumed[len(resumed)-1]} {
+			words := strings.Fields(step.Cmd)
+			if len(words) < 2 || words[0] != "pstack" || words[1] != "init" {
+				t.Fatalf("not an init line: %q", step.Cmd)
+			}
+			p, ex := ParseArgs(words[1:], func(k string) (string, bool) { v, ok := step.Env[k]; return v, ok })
+			if ex != nil {
+				t.Fatalf("%q does not parse: %v", step.Cmd, ex)
+			}
+			_, hasToken := step.Env["PSTACK_TOKEN"]
+			if got := initReverts(host, "/var/lib/pstack", p, hasToken, false, false); len(got) != 0 {
+				t.Errorf("from %s, %q is refused on its own host:\n%s", from, step.Cmd, initRevertRefusal(got))
+			}
+		}
+	}
+}

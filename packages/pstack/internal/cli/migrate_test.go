@@ -361,6 +361,19 @@ func TestMigrateUsage(t *testing.T) {
 	}
 }
 
+func TestMigrateRefusesDryRun(t *testing.T) {
+	// negative control: drop the -n refusal in run() — pr-1 is PUT onto the target and brought up,
+	// exit 0, and this fails.
+	s, d, sc, dc := carryFixture(t)
+	code, out, errOut := runMigrate(t, s, d, "-n")
+	if code != ExitUsage || out != "" || !strings.Contains(errOut, "migrate has no dry run") {
+		t.Fatalf("exit %d, out %q, err %q", code, out, errOut)
+	}
+	if n := len(sc()) + len(dc()); n != 0 {
+		t.Fatalf("%d calls", n)
+	}
+}
+
 func TestMigrateOnlyTheIdsGiven(t *testing.T) {
 	// negative control: ignore the positional ids — pr-1 is copied too.
 	s, sc := routeAPI(t, map[string]answer{
