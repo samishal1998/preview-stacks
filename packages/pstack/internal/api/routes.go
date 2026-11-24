@@ -718,7 +718,16 @@ func (s *Server) routes(w http.ResponseWriter, r *http.Request, path string, who
 			return nil
 		}
 		by := terminal.ActorOf(*who)
-		s.jobs.Cancel(jobID, by)
+		if !s.jobs.Cancel(jobID, by) {
+			// It ended between the read above and here, so nothing was cancelled: the same 409. A
+			// job that has decided its outcome still reads `running` until its last line is written.
+			msg := "job " + jobID + " already finished"
+			if job, _ = s.jobs.Get(jobID); job.State.Terminal() {
+				msg += " (" + string(job.State) + ")"
+			}
+			writeJSON(w, 409, jsonx.O("error", msg, "state", job.State))
+			return nil
+		}
 		// The running job's warning would be a lie about a queued one: it never started, so there is
 		// no partial state to go hunting for. Same reason `superseded` is not a flavour of
 		// `cancelled` (internal/jobs' header).
