@@ -274,6 +274,13 @@ func (r *Registry) Put(id, specYaml string, opts PutOptions) (*Deployment, error
 	if opts.Vars != nil {
 		opts.Vars.Each(func(k string, v any) { mergedVars.Set(k, v) })
 	}
+	// Validate BEFORE the first write: a rejected replace must leave the record it found.
+	// Same precedence as `resolve`: process env < stored vars < request env. Omitting `vars`
+	// here made `put` reject the exact variables it was about to store.
+	st, err := spec.Parse(specYaml, exec.Merge(r.base(), varsEnv(mergedVars), opts.Env), opts.Host)
+	if err != nil {
+		return nil, &Error{"spec rejected: " + err.Error()}
+	}
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return nil, err
 	}
@@ -286,17 +293,6 @@ func (r *Registry) Put(id, specYaml string, opts PutOptions) (*Deployment, error
 		if err := os.WriteFile(filepath.Join(dir, "compose.yml"), []byte(*opts.ComposeYaml), 0o666); err != nil {
 			return nil, err
 		}
-	}
-
-	// Validate against the caller's variables; relative paths in the spec resolve from `dir`,
-	// which is why compose.yml is written alongside it.
-	// Same precedence as `resolve`: process env < stored vars < request env. Omitting `vars`
-	// here made `put` reject the exact variables it was about to store.
-	st, err := spec.Load(specPath, exec.Merge(r.base(), varsEnv(mergedVars), opts.Env), opts.Host)
-	if err != nil {
-		// Roll back rather than leave an unusable deployment on disk.
-		_ = os.RemoveAll(dir)
-		return nil, &Error{"spec rejected: " + err.Error()}
 	}
 
 	now := time.Now().UnixMilli()

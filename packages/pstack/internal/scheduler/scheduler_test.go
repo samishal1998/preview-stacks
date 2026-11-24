@@ -66,6 +66,24 @@ func TestTrafficMeterMovedResetUnreachable(t *testing.T) {
 	}
 }
 
+// Traefik creates a router's series on its first request, so a router that appears after the meter's
+// baseline has just been visited.
+func TestTrafficMeterARouterThatAppearsAfterTheBaselineIsActivity(t *testing.T) {
+	// negative control: drop the `!seen && m.sampled && total > 0` arm in Sample — app-b reads 0.
+	const a = `traefik_router_requests_total{code="200",method="GET",router="app-a@docker"} 5` + "\n"
+	text := a
+	m := NewTrafficMeter("http://x/metrics", func(string) (string, bool) { return text, true }, nil)
+	m.Sample(1000)
+	text = a + `traefik_router_requests_total{code="200",method="GET",router="app-b@docker"} 3` + "\n"
+	m.Sample(2000)
+	if got := m.LastActivity([]string{"app-b"}); got != 2000 {
+		t.Errorf("a router's first request: last activity = %d, want 2000", got)
+	}
+	if got := m.LastActivity([]string{"app-a"}); got != 0 {
+		t.Errorf("an unchanged router: last activity = %d, want 0", got)
+	}
+}
+
 func TestTickDecidesAfterFromNewestContainerIdleFromMeterNeverTwice(t *testing.T) {
 	// negative control: skip the `meta.Asleep` check — the second tick after sleeping sleeps again.
 	var slept []string

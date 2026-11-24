@@ -127,8 +127,8 @@ func TestMetaJSONBytes(t *testing.T) {
 		}
 	})
 
-	t.Run("a rejected spec rolls the directory back", func(t *testing.T) {
-		// negative control: remove the os.RemoveAll in Put's failure path — Get returns a record.
+	t.Run("a rejected spec leaves no directory", func(t *testing.T) {
+		// negative control: move the spec.Parse in Put back below the MkdirAll — the directory exists.
 		reg := quiet(t)
 		_, err := reg.Put("bad", "axes: [oops", PutOptions{})
 		if err == nil || !strings.HasPrefix(err.Error(), "spec rejected: ") {
@@ -136,6 +136,34 @@ func TestMetaJSONBytes(t *testing.T) {
 		}
 		if dep, _ := reg.Get("bad"); dep != nil {
 			t.Fatal("half-created deployment left behind")
+		}
+		if _, err := os.Stat(filepath.Join(reg.Root, "bad")); !os.IsNotExist(err) {
+			t.Fatalf("a rejected spec left its directory: %v", err)
+		}
+	})
+
+	t.Run("a rejected replace leaves the existing record as it was", func(t *testing.T) {
+		// negative control: move the spec.Parse in Put back below the WriteFile of spec.yml — the
+		// stored spec is overwritten by the rejected one.
+		reg := quiet(t)
+		const good = "version: 1\nstack: x\naxes: []\n"
+		first, err := reg.Put("x", good, PutOptions{Vars: omap.From("PR", "7")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = reg.Put("x", "axes: [oops", PutOptions{})
+		if err == nil || !strings.HasPrefix(err.Error(), "spec rejected: ") {
+			t.Fatalf("err = %v", err)
+		}
+		after, err := reg.Get("x")
+		if err != nil || after == nil {
+			t.Fatalf("the record is gone: dep = %v, err = %v", after, err)
+		}
+		if string(jsonx.Must(after)) != string(jsonx.Must(first)) {
+			t.Fatalf("record changed:\n%s\nwas:\n%s", jsonx.Must(after), jsonx.Must(first))
+		}
+		if b, _ := os.ReadFile(after.SpecPath); string(b) != good {
+			t.Fatalf("spec.yml = %q", b)
 		}
 	})
 
