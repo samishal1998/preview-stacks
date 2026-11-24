@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/samishal1998/preview-stacks/packages/pstack/internal/jsonx"
 	"github.com/samishal1998/preview-stacks/packages/pstack/internal/omap"
@@ -767,6 +769,56 @@ func TestLoginCostAndSessionSweep(t *testing.T) {
 		}
 		if calls != 1 {
 			t.Fatalf("%d derivations for an unknown username, want 1", calls)
+		}
+	})
+	t.Run("at most cap(loginSlots) derivations run at once, and the rest wait", func(t *testing.T) {
+		// negative control: drop the loginSlots acquire in Login — a fifth derivation starts.
+		a := open(t)
+		n := cap(loginSlots) + 2
+		var mu sync.Mutex // guards the three counters
+		inFlight, peak, calls := 0, 0, 0
+		count := func(d int) {
+			mu.Lock()
+			defer mu.Unlock()
+			inFlight += d
+			peak = max(peak, inFlight)
+			calls += max(d, 0)
+		}
+		entered, release := make(chan struct{}, n), make(chan struct{})
+		real := verifyPassword
+		verifyPassword = func(string, string) bool {
+			count(1)
+			entered <- struct{}{}
+			<-release
+			count(-1)
+			return false
+		}
+		defer func() { verifyPassword = real }()
+		var wg sync.WaitGroup
+		for range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				a.Login("nobody", "x")
+			}()
+		}
+		for range cap(loginSlots) {
+			<-entered
+		}
+		// The bound holds when nothing else arrives. The wait cannot fail a correct Login; it only
+		// gives an unbounded one time to show.
+		select {
+		case <-entered:
+			t.Errorf("a derivation started past the bound of %d", cap(loginSlots))
+		case <-time.After(200 * time.Millisecond):
+		}
+		close(release)
+		wg.Wait()
+		if calls != n {
+			t.Fatalf("%d of %d logins ran: a waiting login must run, not be dropped", calls, n)
+		}
+		if peak != cap(loginSlots) {
+			t.Fatalf("peak %d derivations at once, want %d", peak, cap(loginSlots))
 		}
 	})
 	t.Run("minting a session deletes the expired ones", func(t *testing.T) {

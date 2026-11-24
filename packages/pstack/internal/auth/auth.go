@@ -457,6 +457,8 @@ func (a *Auth) Login(username, password string) (session string, user *UserRow, 
 	if err != nil {
 		return "", nil, err
 	}
+	loginSlots <- struct{}{}
+	defer func() { <-loginSlots }()
 	// One error for both wrong-user and wrong-password: naming which half failed turns the login
 	// form into a username oracle. An unknown username still pays one argon2 derivation, or the
 	// response time would name it instead.
@@ -473,6 +475,13 @@ func (a *Auth) Login(username, password string) (session string, user *UserRow, 
 
 // verifyPassword is VerifyPassword; a var only so a test can count the derivations Login runs.
 var verifyPassword = VerifyPassword
+
+// loginSlots bounds how many password derivations Login runs at once. Login is unauthenticated and
+// each derivation allocates the hash's memory, so without a bound a burst of requests is a burst of
+// 64 MiB allocations. The ceiling is 4 x 64 MiB for hashes pstack wrote and 4 x maxHashMemory
+// (1 GiB) for imported ones. A login past the bound waits; it is not refused. Owned by Login: a
+// buffered channel used as a semaphore, shared by every Auth in the process.
+var loginSlots = make(chan struct{}, 4)
 
 // dummyHash is what an unknown username is verified against. Lazy: as a package initializer it
 // would cost every `pstack` start a 64 MiB derivation.
