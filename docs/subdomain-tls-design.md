@@ -1,6 +1,6 @@
 # Subdomain TLS — design
 
-**Status:** proposed, 2026-11-13. Plan: [subdomain-tls-plan.md](subdomain-tls-plan.md).
+> **Built for 0.46.0.** The build plan is [subdomain-tls-plan.md](subdomain-tls-plan.md).
 
 ## The problem
 

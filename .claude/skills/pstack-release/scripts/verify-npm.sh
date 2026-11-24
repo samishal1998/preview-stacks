@@ -43,7 +43,7 @@ for p in @samyx/preview-stacks-client @samyx/preview-stacks-ui @samyx/preview-st
   fi
 done
 
-[ "$rejected" = 1 ] && echo "NPM_TOKEN rejected: bun fell back to interactive web auth. The owner replaces the secret; see SKILL.md."
+[ "$rejected" = 1 ] && echo "NPM_TOKEN rejected: bun fell back to interactive web auth. Rotating it does not help; npm gets there by the owner's hand publish (SKILL.md)."
 if [ "$missing" -gt 0 ]; then
   echo "verdict: NOT on npm ($missing of 3 missing)"
   exit 1

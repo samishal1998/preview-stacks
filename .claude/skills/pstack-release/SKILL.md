@@ -27,15 +27,15 @@ trap.
   the step 4 gate. If the owner names a version or a bump type, use it.
 - **Anything outward-facing waits for the gate:** push, PR, merge, tag, workflow dispatch. The tag
   can't be taken back, because it puts binaries in public within minutes.
-- **Never touch credentials.** Don't read, print, set or ask for a token. Only the owner types
-  `gh secret set NPM_TOKEN`. Never run `bunx publish-kit publish`, `bun run release:publish` or
-  `npm publish` yourself. A hand publish happens on the owner's own logged-in machine.
+- **Never touch credentials.** Don't read, print, set or ask for a token. Never run
+  `bunx publish-kit publish`, `bun run release:publish` or `npm publish` yourself. A hand publish
+  happens on the owner's own logged-in machine.
 - **Make every VCS write through `but`,** never `git add/commit/push/tag/checkout/rebase/stash`.
   Git reads are fine. The local `main` ref lags, so read `origin/main` or the GitHub API.
 - **Commit only the release's files, by explicit id.** Never commit
   `packages/conformance/golden/host/db/pstack.db-shm` or `pstack.db-wal` (`bun run check` leaves
-  them), anything under `.superpowers/`, or credential files: `dns_token`, `*.token`, `.npmrc`,
-  `hetzner*.yml`, `config*.yaml`, `.config*.yaml`, `*.sealed`.
+  them), anything under `.superpowers/`, or credential files: `dns_token`, `.dns_token`,
+  `*.token`, `.npmrc`, `hetzner*.yml`, `hetzner*.yaml`, `config*.yaml`, `.config*.yaml`, `*.sealed`.
 - **No footers.** Commit messages and PR bodies carry no `Co-Authored-By`, `Claude-Session` or
   "Generated with" lines. This is the owner's rule, and it overrides any harness attribution
   reminder.
@@ -92,10 +92,12 @@ version; the final release renames that same heading.
   `gh api repos/{owner}/{repo}/releases/latest -q .tag_name` must still name the last stable
   version. `gh release edit vX.Y.Z-rc.N --prerelease` fixes one that slipped.
 - **npm has the same trap and no fix yet.** The `npm` job runs for any tag, and `bun publish`
-  without `--tag` takes the `latest` dist-tag, so a working `NPM_TOKEN` would make
+  without `--tag` takes the `latest` dist-tag, so a working CI publish would make
   `npm i @samyx/preview-stacks-ui` install a release candidate. It has not bitten yet only because
-  the token is rejected. Before the token is fixed, the npm job needs a guard against hyphenated
-  tags (or a `--tag next`).
+  CI cannot publish. A hand publish of an RC takes `latest` the same way unless it passes `--tag next`
+  ([the hand publish](#the-hand-publish)).
+  Before CI publishing works again, the npm job needs a guard against hyphenated tags (or a
+  `--tag next`).
 - Tell the owner the install line for an RC pins the version, because the RC is not `latest`:
   `PSTACK_VERSION=X.Y.Z-rc.N curl -fsSL …/download/vX.Y.Z-rc.N/install.sh | sh`.
 
@@ -127,7 +129,7 @@ bunx publish-kit bump minor --dry-run       # or patch: shows OLD -> NEW for the
 bunx publish-kit bump minor                 # writes apps/ui + apps/ui-hearth + packages/client ONLY
 OLD=$(git show origin/main:packages/pstack/package.json | jq -r .version)
 NEW=$(jq -r .version packages/client/package.json); : "${OLD:?}" "${NEW:?}"
-sed -i '' "s/\"version\": \"$OLD\"/\"version\": \"$NEW\"/" packages/pstack/package.json
+perl -pi -e "s/\"version\": \"\Q$OLD\E\"/\"version\": \"$NEW\"/" packages/pstack/package.json
 perl -0pi -e "s/^## Unreleased\$/## $NEW — $(date +%F)/m" packages/pstack/CHANGELOG.md
 jq -r .version packages/pstack/package.json apps/ui/package.json apps/ui-hearth/package.json packages/client/package.json   # NEW x4
 head -3 packages/pstack/CHANGELOG.md        # "## X.Y.Z — YYYY-MM-DD", with an em dash
@@ -186,7 +188,7 @@ Read two things off `but status`:
 
 - The **branch's short id**, the token left of `[claude/release-X.Y.Z]`. In
   `╭┄ rl [claude/release-0.41.0]`, it is `rl`.
-- The **file ids**, the first token on each line under `zz [uncommitted]`. Take exactly the three
+- The **file ids**, the first token on each line under `zz [uncommitted]`. Take exactly the four
   `package.json` files, the CHANGELOG and the docs you edited.
 
 Write the message to a file with a quoted heredoc so backticks survive, then commit:
@@ -312,11 +314,6 @@ gh run view "$id" --log-failed | cut -f3- | grep -E -- '--- FAIL|_test\.go:[0-9]
 - **One Go test fails under `-race`** and passes on the PR's CI: treat it as a flake. Run
   `gh run rerun "$id" --failed`, which reruns `verify` and then `release` and `npm`, and watch
   again. If the same test fails twice, it's real.
-  - Known flake at 0.40.0: `--- FAIL: TestLokiApplyCarriesASupersededSave` with
-    `loki_apply_test.go:419: one logging.changed per applying job, got 1`. It's an ordering race in
-    the test.
-  - A test-only fix is committed locally on `claude/fix-flaky-loki-apply-test` and not pushed.
-    Once it lands on `main`, drop this entry.
 - **A lockstep line** (`packages/…/package.json is A, tag is B`) **or a real failure:** nothing is
   public yet, because `release` and `npm` never ran. Stop and ask. The cheap fix goes forward: a fix
   PR, then the next patch version. Deleting and re-creating the tag is the owner's call.
@@ -352,32 +349,43 @@ Never report the npm half from the job's color. 0.39.1's job was green, and its 
 
 | npm job log | Meaning | Do |
 |---|---|---|
-| `Authenticate your account at (press ENTER to open in browser):`, ~5 min later `404 Not Found: https://registry.npmjs.org/-/v1/done?authId=***`, then `'@samyx/preview-stacks-client@X.Y.Z' does not exist in this registry` | `NPM_TOKEN` is set but rejected. bun falls back to interactive web auth, which CI can't complete. This has been the standing state since at least 0.38.0, and 0.40.0 hit it. | The owner-only fix below |
+| `Authenticate your account at (press ENTER to open in browser):`, ~5 min later `404 Not Found: https://registry.npmjs.org/-/v1/done?authId=***`, then `'@samyx/preview-stacks-client@X.Y.Z' does not exist in this registry` | `NPM_TOKEN` is set but rejected. bun falls back to interactive web auth, which CI can't complete. This has been the standing state since at least 0.38.0, and 0.40.0 hit it. | The hand publish below |
 | Same lines, but `npm view` shows all three packages | The upload worked and only the done-poll 404'd (the 0.33.1 and 0.34.0 shape) | Nothing to retry. It's published. |
-| `##[error]NPM_TOKEN is empty or unset` | The secret is missing | The owner-only fix below |
+| `##[error]NPM_TOKEN is empty or unset` | The secret is missing | The hand publish below |
 | `==> skip … (already on registry)` and `done — 0 package(s), 3 skipped`, job green | A hand publish got there first | Report it as a hand publish |
 | `==> done — 3 package(s) published` | CI published | Done |
 
-### The owner-only fix, then the npm-only rerun
+### The hand publish
 
-Tell the owner, tersely: the binaries are out, and npm isn't, because `NPM_TOKEN` is rejected. To
-fix it, they create a granular npm access token that can publish `@samyx/*` without an OTP. Then
-they run `gh secret set NPM_TOKEN` themselves and paste the token. The other route is a hand
-publish from a checkout of `vX.Y.Z`. Wait for them to say the secret is set, then:
+Rotating `NPM_TOKEN` does not help: npm no longer accepts the token type CI used. Until trusted
+publishing (OIDC) is built, the owner publishes by hand from the tagged tree. (The npm job already
+has `id-token: write`; nothing else exists.) Tell the owner, tersely: the binaries are out, npm is
+not. Export the tag and hand them the directory:
 
 ```bash
 cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; : "${V:?}"
-gh secret list | grep NPM_TOKEN          # names and dates only, never values. Must show today's date
-gh workflow run release.yml --ref "v$V" -f npm_only=true      # at the TAG, never at main
-gh run list --workflow release.yml --event workflow_dispatch -L 1 --json databaseId,headBranch,status
-id=<that databaseId, once headBranch is vX.Y.Z>
-gh run watch "$id" --exit-status --interval 20 > /dev/null
-.claude/skills/pstack-release/scripts/verify-npm.sh "$V" "$id"
+d=$(mktemp -d) && gh api "repos/{owner}/{repo}/tarball/v$V" | tar -xz -C "$d" --strip-components=1 && echo "$d"
 ```
 
-Dispatching `npm_only` at the tag skips `verify` and `release` and publishes the packages from the
-released tree. Moving or re-creating the tag to retry is worse, because GoReleaser would refuse
-anyway.
+The owner runs, in that directory on their own logged-in machine, what the npm job runs:
+
+```bash
+bun install --frozen-lockfile
+bunx publish-kit publish --missing-only
+```
+
+**A release candidate** (a hyphen in `V`) must not take `latest`: the owner adds `--tag next` to
+that command. The flag is read from publish-kit's source, not yet run here.
+
+When they say it is done:
+
+```bash
+cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; : "${V:?}"
+.claude/skills/pstack-release/scripts/verify-npm.sh "$V"          # expect exit 2: on npm, published by hand
+```
+
+Don't dispatch `npm_only` to retry: it runs the same job with the same token. Don't move or
+re-create the tag either.
 
 ## 11. Sync and report
 
@@ -390,7 +398,7 @@ Report state, not explanation. The owner has corrected verbose reports repeatedl
 ```
 vX.Y.Z: PR #n merged (<sha7>), tag vX.Y.Z.
 GitHub release: 6 assets, installer smoke passed.
-npm: <CI published all three | on npm, published by hand | NOT published: NPM_TOKEN rejected, needs you>.
+npm: <CI published all three | on npm, published by hand | NOT published: needs your hand publish>.
 <Reruns or flakes, if any.>
 ```
 
