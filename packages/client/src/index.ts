@@ -3,9 +3,9 @@
  *
  * ── WHY IT IS HAND-WRITTEN ───────────────────────────────────────────────────────────────────────
  *
- * There is no OpenAPI document to generate from, and the API is a plain `Bun.serve` router rather
- * than a framework with an RPC client to borrow. Writing the ~30 calls out is smaller than adding a
- * spec, a generator and a build step to produce the same thing — and it keeps this package at ZERO
+ * By choice. The server has an OpenAPI document (`packages/pstack/api/openapi.yaml`), but its
+ * schemas are loose on purpose, so a client generated from it would type no response. Writing the
+ * calls out is smaller than adding a generator and a build step, and it keeps this package at ZERO
  * dependencies, which is what makes it safe to install into a CI job that also runs a deploy.
  *
  * The API is NOT changed to suit this client. Everything here is the existing surface, and the
@@ -31,6 +31,7 @@ import type {
   DeliveryRow,
   DeploymentDetail,
   DeploymentRow,
+  DeploymentSubdomain,
   Health,
   HostSettings,
   HostVar,
@@ -210,6 +211,18 @@ export function createClient(opts: ClientOptions) {
       share: (id: string, body: { views?: ShareView[]; ttl?: string } = {}) =>
         post<ShareLink>(`/api/deployments/${enc(id)}/share`, body),
 
+      /** Each service with a generated host, and where its wildcard (`*.<host>`) is set. */
+      subdomains: (id: string) => get<DeploymentSubdomain[]>(`/api/deployments/${enc(id)}/subdomains`),
+      /**
+       * Serve `*.<host>` for one service, stored on this host. Applies on the next deploy. `off` and
+       * `null` both clear it; a service the spec sets is refused (409).
+       */
+      setSubdomains: (id: string, service: string, depth: 'one' | 'any' | 'off' | null) =>
+        put<{ service: string; subdomains: 'one' | 'any' | null; note: string }>(`/api/deployments/${enc(id)}/subdomains`, {
+          service,
+          depth,
+        }),
+
       runtime: (id: string, vars?: Vars) => get<Runtime>(`/api/deployments/${enc(id)}/runtime${qs(vars)}`),
 
       /**
@@ -223,13 +236,14 @@ export function createClient(opts: ClientOptions) {
 
       logs: (
         id: string,
-        o: { tail?: number; service?: string; since?: string; timestamps?: boolean; vars?: Vars } = {},
+        o: { tail?: number; service?: string; since?: string; until?: string; timestamps?: boolean; vars?: Vars } = {},
       ) =>
         get<Logs>(
           `/api/deployments/${enc(id)}/logs${qs(o.vars, {
             tail: o.tail,
             service: o.service,
             since: o.since,
+            until: o.until,
             timestamps: o.timestamps ? 1 : undefined,
           })}`,
         ),
@@ -349,7 +363,17 @@ export function createClient(opts: ClientOptions) {
       redeliver: (id: number, deliveryId: number) =>
         post<{ redelivered: number; event: string; eventId: string }>(`/api/notifiers/${id}/deliveries/${deliveryId}/redeliver`),
       /** Event names and per-type form fields — what a UI builds its pickers from. */
-      meta: () => get<{ events: string[]; wildcard: string; types: Array<{ kind: string; label: string; signs: boolean }> }>('/api/notifiers/meta'),
+      meta: () =>
+        get<{
+          events: string[];
+          wildcard: string;
+          types: Array<{
+            kind: string;
+            label: string;
+            signs: boolean;
+            fields: Array<{ key: string; label: string; placeholder: string; required: boolean; secret?: boolean }>;
+          }>;
+        }>('/api/notifiers/meta'),
     },
 
     hostVars: {
@@ -438,7 +462,9 @@ export function createClient(opts: ClientOptions) {
       // `timeoutMs` or every poll aborts.
       const wait = opts.timeoutMs ? Math.max(1, Math.min(30, Math.floor(opts.timeoutMs / 1000) - 1)) : 30;
       for (;;) {
-        const r = await client.deployments.readiness(id, { wait, vars: o.vars });
+        // …and inside what is left of this call's own deadline, or a short one overshoots by a poll.
+        const w = Math.max(1, Math.min(wait, Math.ceil((deadline - Date.now()) / 1000)));
+        const r = await client.deployments.readiness(id, { wait: w, vars: o.vars });
         if (r.state !== 'watching') return r;
         if (Date.now() > deadline) {
           throw new PstackError(0, id, { error: `${id} was still converging after the wait timeout` });
@@ -473,7 +499,9 @@ export async function verifyWebhook(args: {
   const read = (name: string): string | null => {
     const h = args.headers as { get?: (n: string) => string | null } & Record<string, string | undefined>;
     if (typeof h.get === 'function') return h.get(name);
-    return h[name] ?? h[name.toLowerCase()] ?? null;
+    // A record may arrive in wire case (`X-Pstack-Signature`); every `name` here is lower-case.
+    const k = Object.keys(h).find((x) => x.toLowerCase() === name);
+    return (k !== undefined ? h[k] : undefined) ?? null;
   };
 
   const signature = read('x-pstack-signature');
