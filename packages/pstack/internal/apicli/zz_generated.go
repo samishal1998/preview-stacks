@@ -749,6 +749,7 @@ func NewDeploymentsCancelCommand(exec oascmd.ExecOptions) *cobra.Command {
 // act" command (POST /api/deployments/{id}/containers/{name}/{action}).
 func NewDeploymentsContainersActCommand(exec oascmd.ExecOptions) *cobra.Command {
 	var (
+		flagGrace  int64
 		flagID     string
 		flagName   string
 		flagAction string
@@ -757,6 +758,7 @@ func NewDeploymentsContainersActCommand(exec oascmd.ExecOptions) *cobra.Command 
 		Use:   "act",
 		Short: "Start, stop or restart one container.",
 	}
+	cmd.Flags().Int64Var(&flagGrace, "grace", 0, "Seconds docker waits before SIGKILL on stop and restart, clamped to 1–120. Default 10.")
 	cmd.Flags().StringVar(&flagID, "id", "", "The registry id, e.g. `pr-123`.")
 	cmd.Flags().StringVar(&flagName, "name", "", "The container's name")
 	cmd.Flags().StringVar(&flagAction, "action", "", "(one of: start, stop, restart)")
@@ -774,6 +776,10 @@ func NewDeploymentsContainersActCommand(exec oascmd.ExecOptions) *cobra.Command 
 			Method:     "POST",
 			Path:       "/api/deployments/{id}/containers/{name}/{action}",
 			PathParams: map[string]string{},
+			Query:      url.Values{},
+		}
+		if cmd.Flags().Changed("grace") {
+			req.Query.Set("grace", strconv.FormatInt(flagGrace, 10))
 		}
 		req.PathParams["id"] = flagID
 		req.PathParams["name"] = flagName
@@ -848,9 +854,12 @@ func NewDeploymentsDownCommand(exec oascmd.ExecOptions) *cobra.Command {
 // (GET /api/deployments/{id}/logs).
 func NewDeploymentsLogsGetCommand(exec oascmd.ExecOptions) *cobra.Command {
 	var (
-		flagTail    int64
-		flagService string
-		flagID      string
+		flagTail       int64
+		flagService    string
+		flagSince      string
+		flagUntil      string
+		flagTimestamps string
+		flagID         string
 	)
 	cmd := &cobra.Command{
 		Use:   "get",
@@ -858,10 +867,18 @@ func NewDeploymentsLogsGetCommand(exec oascmd.ExecOptions) *cobra.Command {
 	}
 	cmd.Flags().Int64Var(&flagTail, "tail", 0, "How many lines.")
 	cmd.Flags().StringVar(&flagService, "service", "", "One service instead of all.")
+	cmd.Flags().StringVar(&flagSince, "since", "", "Only lines after this: a duration (10m, 2h) or an RFC3339 time.")
+	cmd.Flags().StringVar(&flagUntil, "until", "", "Only lines before this, in the same forms. Refused for a swarm stack.")
+	cmd.Flags().StringVar(&flagTimestamps, "timestamps", "", "1 prefixes each line with its time. (one of: 1)")
 	cmd.Flags().StringVar(&flagID, "id", "", "The registry id, e.g. `pr-123`.")
 	cmd.Flags().Bool("json", false, "print the raw JSON response")
 	_ = cmd.MarkFlagRequired("id")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("timestamps") {
+			if err := oascmd.ValidateEnum("timestamps", []string{"1"}, flagTimestamps); err != nil {
+				return err
+			}
+		}
 		req := oascmd.Request{
 			Method:     "GET",
 			Path:       "/api/deployments/{id}/logs",
@@ -873,6 +890,15 @@ func NewDeploymentsLogsGetCommand(exec oascmd.ExecOptions) *cobra.Command {
 		}
 		if cmd.Flags().Changed("service") {
 			req.Query.Set("service", flagService)
+		}
+		if cmd.Flags().Changed("since") {
+			req.Query.Set("since", flagSince)
+		}
+		if cmd.Flags().Changed("until") {
+			req.Query.Set("until", flagUntil)
+		}
+		if cmd.Flags().Changed("timestamps") {
+			req.Query.Set("timestamps", flagTimestamps)
 		}
 		req.PathParams["id"] = flagID
 		e := exec

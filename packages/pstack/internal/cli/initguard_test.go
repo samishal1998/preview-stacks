@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -274,4 +276,61 @@ func TestSwitchingToTheBasicUIPassesTheGuard(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A host this user may not read is not a first init: the guard has nothing to compare, and the
+// re-render would mint a new token over the one every CI job holds.
+func TestInitRefusesAHostItMayNotRead(t *testing.T) {
+	initDryRun := func(t *testing.T, dataDir string) (int, string) {
+		t.Helper()
+		t.Setenv("PSTACK_DATA", dataDir)
+		var out, errOut bytes.Buffer
+		code := Run([]string{"init", "--domain", "preview.example.com", "--acme-email", "ops@example.com", "-n"},
+			IO{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Env: noEnv})
+		return code, errOut.String()
+	}
+
+	t.Run("permission denied on control/.env is refused in upgrade's words", func(t *testing.T) {
+		// negative control: delete the `os.ErrPermission` arm after ReadControlState in run.go — the
+		// dry run exits 0 with empty stderr.
+		dataDir := t.TempDir()
+		envPath := filepath.Join(dataDir, "control", ".env")
+		if err := os.MkdirAll(filepath.Dir(envPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(envPath, []byte("PSTACK_TOKEN=t\n"), 0o000); err != nil {
+			t.Fatal(err)
+		}
+		if f, err := os.Open(envPath); err == nil {
+			f.Close()
+			t.Skip("mode 0000 does not bind this uid (root)")
+		}
+		code, stderr := initDryRun(t, dataDir)
+		want := "pstack: cannot read " + envPath + ": permission denied. Run this as the user that ran `pstack init` (usually root).\n"
+		if code != ExitUsage || stderr != want {
+			t.Errorf("exit %d, stderr %q; want exit 3 and %q", code, stderr, want)
+		}
+	})
+
+	t.Run("any other unreadable state still passes, so init can repair it", func(t *testing.T) {
+		// negative control: widen the arm to `rerr != nil && !errors.Is(rerr, os.ErrNotExist)` — the
+		// directory (EISDIR, the same on any uid) is refused with exit 3.
+		for name, plant := range map[string]func(envPath string) error{
+			"no control stack":         func(string) error { return nil },
+			"a directory in its place": func(envPath string) error { return os.MkdirAll(envPath, 0o755) },
+			"a file with no token":     func(envPath string) error { return os.WriteFile(envPath, []byte("PSTACK_DOMAIN=x\n"), 0o600) },
+		} {
+			dataDir := t.TempDir()
+			envPath := filepath.Join(dataDir, "control", ".env")
+			if err := os.MkdirAll(filepath.Dir(envPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := plant(envPath); err != nil {
+				t.Fatal(err)
+			}
+			if code, stderr := initDryRun(t, dataDir); code != ExitOK {
+				t.Errorf("%s: exit %d, stderr %q; want the dry run to pass", name, code, stderr)
+			}
+		}
+	})
 }

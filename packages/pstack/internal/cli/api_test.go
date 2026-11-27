@@ -107,6 +107,31 @@ func TestTheGeneratedTreeMatchesTheLock(t *testing.T) {
 	}
 }
 
+// A query parameter the handler reads is a flag only if the spec declares it: the generated tree has
+// no generic query flag, so an undeclared one cannot be sent through `pstack api` at all.
+func TestLogsAndContainerCommandsCarryTheQueryParametersTheirHandlersRead(t *testing.T) {
+	// negative control: build against the zz_generated.go from before openapi.yaml declared `since`,
+	// `until`, `timestamps` and `grace` — each is reported missing by name. (Deleting one from the
+	// spec alone does not replay it: oascmd-gen refuses a removed flag as breaking drift.)
+	root := &cobra.Command{Use: "api"}
+	root.AddCommand(apicli.NewCommandTree(oascmd.ExecOptions{BaseURL: "https://pstack.invalid"})...)
+	for path, flags := range map[string][]string{
+		"deployments logs get":       {"tail", "service", "since", "until", "timestamps"},
+		"deployments containers act": {"grace"},
+	} {
+		cmd, _, err := root.Find(strings.Fields(path))
+		if err != nil || cmd.CommandPath() != "api "+path {
+			t.Errorf("no `pstack api %s` command: %v", path, err)
+			continue
+		}
+		for _, f := range flags {
+			if cmd.Flags().Lookup(f) == nil {
+				t.Errorf("`pstack api %s` has no --%s", path, f)
+			}
+		}
+	}
+}
+
 // `pstack api --help` must work with no PSTACK_API_URL: it asks what the commands ARE, and the
 // answer does not depend on a host.
 //

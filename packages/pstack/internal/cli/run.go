@@ -13,6 +13,7 @@ import (
 	"os"
 	osexec "os/exec"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -248,6 +249,11 @@ func run(argv []string, io IO) *Exit {
 				if msg := initRevertRefusal(initReverts(state, dataDir, args, hasToken, hasDNSToken, hasLokiPassword)); msg != "" {
 					return fail(msg)
 				}
+			} else if _, rerr := os.ReadFile(filepath.Join(dataDir, "control", ".env")); errors.Is(rerr, os.ErrPermission) {
+				// Not a first init: a host this user may not read has state the guard cannot compare,
+				// so it is refused in ReadControlState's own words. Every other failure passes, because
+				// a half-written host is repaired by this very command.
+				return fail(err.Error())
 			}
 		}
 		// Env-only and never read back (NP-R6): `||`, so an empty value is the default image.

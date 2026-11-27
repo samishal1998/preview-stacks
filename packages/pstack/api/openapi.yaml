@@ -262,6 +262,9 @@ paths:
       parameters:
         - { name: tail, in: query, schema: { type: integer }, description: How many lines. }
         - { name: service, in: query, schema: { type: string }, description: One service instead of all. }
+        - { name: since, in: query, schema: { type: string }, description: 'Only lines after this: a duration (10m, 2h) or an RFC3339 time.' }
+        - { name: until, in: query, schema: { type: string }, description: 'Only lines before this, in the same forms. Refused for a swarm stack.' }
+        - { name: timestamps, in: query, schema: { type: string, enum: ['1'] }, description: '1 prefixes each line with its time.' }
       responses: { '200': { $ref: '#/components/responses/Ok' } }
 
   /api/deployments/{id}/source:
@@ -282,6 +285,8 @@ paths:
       operationId: actOnContainer
       x-cli-name: containers act
       summary: Start, stop or restart one container.
+      parameters:
+        - { name: grace, in: query, schema: { type: integer }, description: 'Seconds docker waits before SIGKILL on stop and restart, clamped to 1–120. Default 10.' }
       responses: { '200': { $ref: '#/components/responses/Ok' }, '404': { $ref: '#/components/responses/NotFound' } }
 
   # ── jobs ────────────────────────────────────────────────────────────────────────────────────────

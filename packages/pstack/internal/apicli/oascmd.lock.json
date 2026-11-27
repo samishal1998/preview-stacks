@@ -1,7 +1,7 @@
 {
   "lockVersion": 1,
   "generatorVersion": "oascmd-gen/1",
-  "specDigest": "e666825d7ab3a59205719d349360e91a900f9e7b785c1dce19d822712cbdd4e1",
+  "specDigest": "a636749591a757bcac38a398882eb7c01abb3a32b2031ac594655fe44f349376",
   "operations": {
     "actOnContainer": {
       "operationId": "actOnContainer",
@@ -23,6 +23,12 @@
           ]
         },
         {
+          "name": "grace",
+          "source": "query",
+          "type": "int",
+          "description": "Seconds docker waits before SIGKILL on stop and restart, clamped to 1–120. Default 10."
+        },
+        {
           "name": "id",
           "source": "path",
           "type": "string",
@@ -40,7 +46,7 @@
       "ext": {
         "name": "containers act"
       },
-      "digest": "93c540410ad651f6"
+      "digest": "a9f4c0b6886a748f"
     },
     "assignCustomRoute": {
       "operationId": "assignCustomRoute",
@@ -676,14 +682,35 @@
           "description": "One service instead of all."
         },
         {
+          "name": "since",
+          "source": "query",
+          "type": "string",
+          "description": "Only lines after this: a duration (10m, 2h) or an RFC3339 time."
+        },
+        {
           "name": "tail",
           "source": "query",
           "type": "int",
           "description": "How many lines."
+        },
+        {
+          "name": "timestamps",
+          "source": "query",
+          "type": "string",
+          "enum": [
+            "1"
+          ],
+          "description": "1 prefixes each line with its time."
+        },
+        {
+          "name": "until",
+          "source": "query",
+          "type": "string",
+          "description": "Only lines before this, in the same forms. Refused for a swarm stack."
         }
       ],
       "ext": {},
-      "digest": "1a914f1ad1e19657"
+      "digest": "e09b58e7056cab0b"
     },
     "getDeploymentReadiness": {
       "operationId": "getDeploymentReadiness",
