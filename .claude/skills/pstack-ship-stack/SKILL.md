@@ -71,7 +71,7 @@ Two credential leaks in this repo were caught only because someone read the file
 before any `but commit` or `but amend`, and before every push:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; S=/Volumes/S1/code/preview-stacks/.claude/skills/pstack-ship-stack/scripts
+cd "$(git rev-parse --show-toplevel)"; S=.claude/skills/pstack-ship-stack/scripts
 git diff --name-only origin/main...<top-branch> | $S/never-commit.sh     # what the stack ships
 git status --porcelain -uall | cut -c4- | $S/never-commit.sh            # what is uncommitted
 git log --format=%B origin/main..<top-branch> | grep -nE 'Co-Authored-By|Claude-Session|Generated with'
@@ -154,17 +154,18 @@ decides how step 8 merges them.
 ## 6. Wait for CI on every PR
 
 ```bash
-cd /Volumes/S1/code/preview-stacks && .claude/skills/pstack-ship-stack/scripts/ci-green.sh <pr>   # in the background; CI takes minutes
+cd "$(git rev-parse --show-toplevel)" && .claude/skills/pstack-ship-stack/scripts/ci-green.sh <pr>   # in the background; CI takes minutes
 ```
 
 It exits 0 on pass, 1 on fail and 2 on timeout (30 minutes by default). It waits until the `ci`
-aggregate job ("Every gate passed", which needs all 8 gates) has reported and nothing is pending.
+aggregate job ("Every gate passed", which needs all 7 gate jobs: 9 checks, `conformance` being a
+matrix of 3) has reported and nothing is pending.
 Then it requires every check to be `pass`, and prints the table. Read the table; don't rely on the
 exit code alone.
 
 Don't write your own watcher. `gh pr checks --watch` returns at once if no check has registered
 yet, and that empty result has been read as green before. CI runs on every `pull_request` whatever
-the base, so each PR in a stack gets all 9 checks.
+the base, so each PR in a stack gets all 10 checks.
 
 If a check is red:
 

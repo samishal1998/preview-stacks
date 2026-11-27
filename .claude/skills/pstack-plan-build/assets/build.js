@@ -24,9 +24,10 @@ export const meta = {
 //   pre          object  optional  { "7": { status: 'DONE', base, head, commits: [], tests: '', concerns: [] } }.
 //                                  A task whose implementer committed but whose result was lost: the run skips
 //                                  that implementer and starts at the review. All six fields; base and head as full shas.
-//   superpowers  string  optional  superpowers skills dir. Default below; the installed one is
-//                                  `ls -d ~/.claude/plugins/cache/claude-plugins-official/superpowers/*/skills | sort -V | tail -1`.
-//   repo         string  optional  default '/Volumes/S1/code/preview-stacks'.
+//   superpowers  string  required  superpowers skills dir:
+//                                  `ls -d ~/.claude/plugins/cache/*/superpowers/*/skills | sort -V | tail -1`.
+//   repo         string  required  this checkout: `git rev-parse --show-toplevel`. No default for either: a path
+//                                  from another machine sends every seat to a directory that does not exist.
 // Returns { results, final, wave, rere, residual, outOfBand }, or { stoppedAt, results, outOfBand } when a task
 // cannot proceed (the ledger's 'STOPPED' line says why).
 //
@@ -34,15 +35,15 @@ export const meta = {
 // Agent prompts are the resume cache keys: the same args replay every finished agent, and changing
 // rulings[n] re-runs from task n's first agent onward.
 
-for (const k of ['plan', 'spec', 'branch', 'mergeBase', 'total']) {
+for (const k of ['plan', 'spec', 'branch', 'mergeBase', 'total', 'superpowers', 'repo']) {
   if (!args || args[k] == null || args[k] === '') throw new Error(`args.${k} is required (see the header of build.js)`)
 }
 
-const REPO = args.repo || '/Volumes/S1/code/preview-stacks'
+const REPO = args.repo
 const PLAN = args.plan
 const SPEC = args.spec
 const SECTION = args.specSection ? `, section "${args.specSection}"` : ''
-const SKILL = args.superpowers || '/Users/samimishal/.claude/plugins/cache/claude-plugins-official/superpowers/6.3.0/skills'
+const SKILL = args.superpowers
 const SDD = `${SKILL}/subagent-driven-development`
 const WS = args.ws || `${REPO}/.superpowers/sdd/${PLAN.split('/').pop().replace(/\.md$/, '')}`
 const LEDGER = `${WS}/progress.md`

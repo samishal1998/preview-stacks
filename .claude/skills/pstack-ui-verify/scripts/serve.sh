@@ -11,10 +11,22 @@
 # The token and admin password are throwaway values for a loopback server, not credentials.
 set -euo pipefail
 
-ROOT="${PSTACK_UIV_ROOT:-$HOME/.claude/projects/-Volumes-S1-code-preview-stacks/ui-verify}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(cd "$HERE/../../../.." && pwd)"
-CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+REPO="$(cd "$HERE/../../../.." && pwd -P)"
+# This checkout's Claude project dir: the repo path with every non-alphanumeric as "-". cdp.ts
+# derives the same.
+ROOT="${PSTACK_UIV_ROOT:-$HOME/.claude/projects/$(printf %s "$REPO" | sed 's/[^A-Za-z0-9]/-/g')/ui-verify}"
+if [ "$(uname)" = Darwin ]; then
+  CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+else
+  # Linux: a Chrome on PATH, else the newest Chromium that Playwright cached.
+  CHROME="${CHROME:-$(command -v google-chrome chromium 2>/dev/null | head -1 || true)}"
+  CHROME="${CHROME:-$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1 || true)}"
+  # Chrome's sandbox needs unprivileged user namespaces, which Ubuntu's AppArmor denies. Off is
+  # acceptable here only: loopback pages, a throwaway profile, a fake docker. An empty CHROME_FLAGS
+  # turns it back on.
+  CHROME_FLAGS="${CHROME_FLAGS---no-sandbox}"
+fi
 cmd="${1:-}"
 label="${2:-default}"
 shift $(($# < 2 ? $# : 2))
@@ -43,6 +55,7 @@ wait_for() { # url logfile
 start() {
   if [ -f "$RUN/pids" ]; then echo "$label is already running: serve.sh stop $label first" >&2; exit 1; fi
   [ -d "$REPO/apps/ui/node_modules" ] || { echo "run bun install at $REPO first" >&2; exit 1; }
+  command -v "$CHROME" >/dev/null || { echo "no browser: set CHROME=<path to chrome or chromium>" >&2; exit 1; }
   # Fresh data every run: the admin bootstrap only happens while no users exist.
   rm -rf "$RUN/data" "$RUN/chrome" "$RUN/shim"
   mkdir -p "$RUN/shots" "$RUN/data"
@@ -83,7 +96,7 @@ start() {
 
   # Chrome last, so a reachable CDP port means everything is up. A fresh --user-data-dir, or it
   # hands off to the owner's running Chrome and no debug port appears.
-  nohup "$CHROME" --headless=new --remote-debugging-port="$CDP_PORT" --user-data-dir="$RUN/chrome" \
+  nohup "$CHROME" ${CHROME_FLAGS:-} --headless=new --remote-debugging-port="$CDP_PORT" --user-data-dir="$RUN/chrome" \
     --no-first-run --no-default-browser-check about:blank >"$RUN/chrome.log" 2>&1 </dev/null &
   echo $! >>"$RUN/pids"
   wait_for "http://127.0.0.1:$CDP_PORT/json/version" chrome.log

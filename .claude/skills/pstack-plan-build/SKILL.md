@@ -55,12 +55,15 @@ paths.
 Resolve the superpowers skills dir once. The version in the path changes when the plugin updates:
 
 ```bash
-SP=$(ls -d ~/.claude/plugins/cache/claude-plugins-official/superpowers/*/skills | sort -V | tail -1)
-cd /Volumes/S1/code/preview-stacks
+SP=$(ls -d ~/.claude/plugins/cache/*/superpowers/*/skills | sort -V | tail -1)
+cd "$(git rev-parse --show-toplevel)"; REPO=$PWD
 ```
 
+Below, `<repo>` is `$REPO` written out (the Workflow tool expands no shell variables), and `<slug>`
+is this checkout's Claude project dir name: `$REPO` with every non-alphanumeric as `-`.
+
 **Spec at a durable path.** Use `docs/<feature>-design.md`, or
-`~/.claude/projects/-Volumes-S1-code-preview-stacks/<feature>-artifacts/` for a draft. Never use the
+`~/.claude/projects/<slug>/<feature>-artifacts/` for a draft. Never use the
 session scratchpad (`/private/tmp/claude-501/...`), which is wiped when the session restarts. Slice
 3's plan pointed its spec at a wiped scratchpad path and needed a ruling (S3-R14) to find it again.
 
@@ -114,8 +117,8 @@ not a task's job to fix.
 Run the read-only scan before Task 1. In the fallback, dispatch one Agent with the same prompt.
 
 ```
-Workflow({ scriptPath: "/Volumes/S1/code/preview-stacks/.claude/skills/pstack-plan-build/assets/preflight.js",
-           args: { plan: "docs/<feature>-plan.md", spec: "<spec path>", specSection: "<optional heading>" } })
+Workflow({ scriptPath: "<repo>/.claude/skills/pstack-plan-build/assets/preflight.js",
+           args: { repo: "<repo>", plan: "docs/<feature>-plan.md", spec: "<spec path>", specSection: "<optional heading>" } })
 ```
 
 It returns three things:
@@ -160,7 +163,7 @@ Save the args first. Resuming needs them identical, and a new run needs them edi
 ```bash
 cat > "$WS/launch-args.json" <<'EOF'
 { "plan": "docs/<feature>-plan.md", "spec": "<spec path>", "branch": "claude/<feature>-<slice>",
-  "mergeBase": "<full sha>", "total": 12, "superpowers": "<$SP expanded>",
+  "mergeBase": "<full sha>", "total": 12, "superpowers": "<$SP expanded>", "repo": "<repo>",
   "rulings": { "6": ["Ruling: S3-R2 — …"] } }
 EOF
 ```
@@ -168,7 +171,7 @@ EOF
 Then pass the same object as `args`, as a JSON object and never as a string:
 
 ```
-Workflow({ scriptPath: "/Volumes/S1/code/preview-stacks/.claude/skills/pstack-plan-build/assets/build.js", args: { … } })
+Workflow({ scriptPath: "<repo>/.claude/skills/pstack-plan-build/assets/build.js", args: { … } })
 ```
 
 Every run in the Loki build used a `scriptPath` inside the session's `workflows/scripts/` directory.
@@ -192,7 +195,7 @@ Plain `node --check` always rejects these files (top-level `return` is illegal o
 so wrap them:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; for f in build preflight; do { echo '(async () => {'; sed 's/^export const meta/const meta/' .claude/skills/pstack-plan-build/assets/$f.js; echo '})()'; } > "$TMPDIR/$f.js" && node --check "$TMPDIR/$f.js" && echo "$f ok"; done
+cd "$(git rev-parse --show-toplevel)"; T=${TMPDIR:-/tmp}; for f in build preflight; do { echo '(async () => {'; sed 's/^export const meta/const meta/' .claude/skills/pstack-plan-build/assets/$f.js; echo '})()'; } > "$T/$f.js" && node --check "$T/$f.js" && echo "$f ok"; done
 ```
 
 Agent prompts are the resume cache keys. The same args replay every finished agent for free.
@@ -204,7 +207,7 @@ Wait in bounded stretches of 5–10 minutes. Between them, post one line of stat
 tight loop. The Workflow result gives the run id. The run directory is:
 
 ```bash
-RUN=$(ls -td ~/.claude/projects/-Volumes-S1-code-preview-stacks/*/subagents/workflows/wf_* | head -1)   # or wf_<run id>
+RUN=$(ls -td ~/.claude/projects/<slug>/*/subagents/workflows/wf_* | head -1)   # or wf_<run id>
 J=$RUN/journal.jsonl
 ```
 
