@@ -46,6 +46,13 @@
 >   before step 4.
 > - **`GET /api/forward` returns `via` too** (MF-R26): `{ to, via, establishedAt, lastOkAt }`. It is not a
 >   secret and `forward.changed` carries it. Cost if wrong: none.
+> - **A host that forwards never wakes a stack for an already-forwarded visitor request** (§1
+>   "Loop guard", §2 "Where"). A request for a preview hostname that carries `X-Pstack-Forwarded-By`
+>   gets the Down page: not forwarded, and not "served locally" by a wake. The header carries no
+>   secret, and a wake here starts a stale copy on the host being retired. It also applies to two
+>   hosts that forward to each other: a forwarded request for a stack asleep on the second gets the
+>   Down page. Deploy forwarding is unchanged. Cost if wrong: with mutual or chained forwarding, a
+>   visitor does not wake a sleeping stack until one forward is turned off.
 
 ## Why
 
@@ -100,6 +107,10 @@ the caller as they are.
 A adds `X-Pstack-Forwarded-By: <A's domain>`. A request that already carries it is served locally,
 never forwarded. `forward set` refuses a `to` that is A's own API URL. The same header is how
 `migrate --sleep-source` acts on A itself while A forwards (§3).
+
+As built, visitor traffic (§2) differs: a host that forwards answers an already-forwarded request for
+a preview hostname with the Down page and wakes nothing. Two hosts that forward to each other
+therefore both answer the Down page for a stack asleep on the second.
 
 ### The token
 
