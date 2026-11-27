@@ -140,7 +140,6 @@ const openName = ref<string | null>(null);
 const newName = ref('');
 const draft = ref('');
 const original = ref('');
-const withheld = ref(false);
 const loadingFile = ref(false);
 const saving = ref(false);
 const fileError = ref('');
@@ -150,7 +149,7 @@ const askDelete = ref(false);
 const isNew = computed(() => openName.value === '');
 const dirty = computed(() => draft.value !== original.value);
 const nameError = computed(() => (isNew.value && newName.value ? fileNameError(newName.value) : ''));
-const canSave = computed(() => mayEdit.value && !loadFailed.value && !loadingFile.value && !saving.value && !withheld.value && draft.value.trim() !== '' && dirty.value && (!isNew.value || fileNameError(newName.value) === ''));
+const canSave = computed(() => mayEdit.value && !loadFailed.value && !loadingFile.value && !saving.value && draft.value.trim() !== '' && dirty.value && (!isNew.value || fileNameError(newName.value) === ''));
 
 const loadFailed = ref(false);
 const deleting = ref(false);
@@ -162,7 +161,6 @@ async function open(name: string): Promise<void> {
   loadingFile.value = true;
   loadFailed.value = false;
   fileError.value = '';
-  withheld.value = false;
   const r = await routingApi.read(name);
   if (openName.value !== name) return; // closed or another file opened meanwhile
   loadingFile.value = false;
@@ -171,7 +169,6 @@ async function open(name: string): Promise<void> {
     fileError.value = msg(r, 'Could not open the file');
     return;
   }
-  withheld.value = !!r.body.sourceWithheld;
   draft.value = original.value = r.body.content ?? '';
 }
 function startNew(): void {
@@ -179,7 +176,6 @@ function startNew(): void {
   newName.value = '';
   draft.value = STARTER;
   original.value = '';
-  withheld.value = false;
   loadFailed.value = false;
   loadingFile.value = false;
   fileError.value = '';
@@ -363,14 +359,13 @@ async function remove(): Promise<void> {
         <HInput v-if="isNew" v-model="newName" label="File name" placeholder="middleware.yml" :error="nameError" autocomplete="off" />
         <HAlert v-if="loadingFile" tone="info" title="Loading." compact />
         <template v-else-if="loadFailed" />
-        <HAlert v-else-if="withheld" tone="warning" title="Hidden." description="Sign in to view this file." />
         <HTextarea v-else v-model="draft" label="Contents" :rows="18" :readonly="!mayEdit" spellcheck="false" />
         <HAlert v-if="fileError" tone="danger" :description="fileError" />
       </HStack>
       <template #footer>
         <HStack direction="row" :gap="2" wrap>
           <HButton variant="primary" label="Save" :loading="saving" :disabled="!canSave" @click="save" />
-          <HBadge v-if="dirty && !withheld" tone="warning" label="Unsaved" />
+          <HBadge v-if="dirty" tone="warning" label="Unsaved" />
           <HButton v-if="openName && mayEdit" variant="danger" label="Delete" :disabled="deleting" @click="askDelete = true" />
           <HButton variant="ghost" label="Close" @click="tryClose" />
         </HStack>

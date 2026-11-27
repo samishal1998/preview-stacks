@@ -3,7 +3,7 @@ import type { Depth } from './lib/customRoutes';
 
 export type RoutingFile = { name: string; size: number; updatedAt: number };
 export type RoutingList = { dir: string; writable: boolean; files: RoutingFile[] };
-export type RoutingRead = { name: string; content?: string; sourceWithheld?: true };
+export type RoutingRead = { name: string; content?: string };
 export type RoutingWrite = { name?: string; deleted?: string; previous: string | null };
 import type { RuntimeRoute } from '@samyx/preview-stacks-client';
 

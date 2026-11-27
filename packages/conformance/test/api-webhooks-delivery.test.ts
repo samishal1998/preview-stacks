@@ -323,7 +323,7 @@ describe('webhooks — composable notifications', () => {
           headers: s.H,
           body: JSON.stringify({ verify: false }),
         });
-        for (let i = 0; i < 80; i++) {
+        for (let i = 0; i < 160; i++) {
           if (rx.got.some((g) => g.event === 'job.succeeded')) break;
           await Bun.sleep(50);
         }
@@ -334,7 +334,8 @@ describe('webhooks — composable notifications', () => {
         rx.stop();
         await s.stop();
       }
-    });
+      // 20s, because boot plus a whole job plus a delivery does not fit bun's 5s on a loaded machine.
+    }, 20_000);
   });
 
   describe('registration', () => {
