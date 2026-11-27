@@ -455,6 +455,45 @@ func TestLokiApplyCarriesASupersededSave(t *testing.T) {
 	}
 }
 
+// A step message is scrubbed before it is cut to 300 characters: a value the cut splits leaves a
+// prefix that no whole-value match catches.
+// negative control: `lastLine(res.Stderr, res.Code)` in verify → the verify case finds the prefix;
+// `js.Truncate(errs[0], 300)` at the log step → the log case finds it.
+func TestLokiApplyScrubsAStepMessageBeforeTheCut(t *testing.T) {
+	const secret = "wJalrXUtnFEMI-K7MDENG-bPxRfiCY"
+	// 290 characters and then the secret: the cut lands ten characters into the value.
+	line := "level=error " + strings.Repeat("x", 278) + secret
+	for _, c := range []struct {
+		phase, cmd string
+		state      jobs.State
+	}{
+		{"verify", "docker run ", jobs.Failed},
+		{"log", "docker logs ", jobs.OK},
+	} {
+		t.Run(c.phase, func(t *testing.T) {
+			s, _ := lokiFixture(t, func(cmd string) (exec.Result, bool) {
+				if strings.HasPrefix(cmd, c.cmd) {
+					return exec.Result{OK: c.state == jobs.OK, Stderr: line + "\n"}, true
+				}
+				return exec.Result{}, false
+			})
+			storage := &loki.StoragePatch{Storage: loki.Storage{Type: loki.StorageS3, S3: &loki.S3{
+				Endpoint: "https://s3.eu-central-1.amazonaws.com", Region: "eu-central-1", Bucket: "pstack-logs",
+				AccessKeyID: "AKIAIOSFODNN7EXAMPLE", Cutover: time.Now().UTC().AddDate(0, 0, 3).Format("2006-01-02"),
+			}}, Secret: secret}
+			job, _ := s.startLokiApply(s.lokiPut("alice", nil, storage), "alice", false)
+			j := waitLokiJob(t, s, job.ID)
+			phase, _, msg := lastStep(t, j)
+			if j.State != c.state || phase != c.phase || !strings.Contains(msg, strings.Repeat("x", 278)) {
+				t.Fatalf("%q %s, or the long line is not the step message: %q", j.State, phase, msg)
+			}
+			if record := string(jsonx.Must(j)); strings.Contains(record, secret[:10]) {
+				t.Errorf("the secret's first characters reached the job record: %s", record)
+			}
+		})
+	}
+}
+
 func TestLokiApplyWhoseSaveWasReplacedChangesNothing(t *testing.T) {
 	// negative control: drop `e.gen <= g` from both lokiTake branches — the older job takes bob's
 	// newer save and applies it, and the `nothing to change` check fails.

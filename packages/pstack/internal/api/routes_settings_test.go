@@ -78,3 +78,24 @@ func TestWritesEmitOutsideWriteMu(t *testing.T) {
 		t.Fatalf("emitted under writeMu: %q", held)
 	}
 }
+
+// Two PUTs may apply in the other order from the one they stored in. The live cap still ends at the
+// stored one.
+// negative control: drop the re-read loop in putSetting → the registry stays at the first value, 2.
+func TestPutMaxJobsEndsAtTheStoredCap(t *testing.T) {
+	s := settingsFixture(t, 0)
+	t.Cleanup(func() { putSettingStored = func() {} })
+	// The second PUT stores and applies 9 after the first has stored 2 and before it applies it.
+	putSettingStored = func() {
+		putSettingStored = func() {}
+		if w := callSettings(t, s, "PUT", "/api/settings/max_jobs", `{"value":9}`); w.Code != 200 {
+			t.Errorf("second PUT: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if w := callSettings(t, s, "PUT", "/api/settings/max_jobs", `{"value":2}`); w.Code != 200 {
+		t.Fatalf("first PUT: %d %s", w.Code, w.Body.String())
+	}
+	if stored, live := s.settings.MaxJobs(), s.jobs.MaxRunning(); stored != 9 || live != 9 {
+		t.Fatalf("stored %d, live %d, want 9 and 9", stored, live)
+	}
+}

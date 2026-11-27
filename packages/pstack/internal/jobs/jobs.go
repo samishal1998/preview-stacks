@@ -333,6 +333,13 @@ func (r *Registry) SetMaxRunning(n int) {
 	r.pump()
 }
 
+// MaxRunning is the cap in force now.
+func (r *Registry) MaxRunning() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.maxRunning
+}
+
 func (r *Registry) copyLocked(e *entry) Job {
 	j := *e.job
 	j.seq = e.seq

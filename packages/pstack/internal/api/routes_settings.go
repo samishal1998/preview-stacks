@@ -103,6 +103,10 @@ func (s *Server) getSettings(w http.ResponseWriter) error {
 	return nil
 }
 
+// putSettingStored runs after a max_jobs write is stored and before it is applied. It exists for
+// the test that lands a second PUT in that gap.
+var putSettingStored = func() {}
+
 // putSetting is PUT /api/settings/<key>, for the keys the chain dispatches. The value is
 // validated by internal/settings — an unknown key or a bad value is its *Error, which fail() maps
 // to 400.
@@ -124,9 +128,10 @@ func (s *Server) putSetting(w http.ResponseWriter, r *http.Request, key string) 
 	// The body is read before the lock: a client that stalls it must not hold every write behind it.
 	//
 	// writeMu, like every other check-then-act in this package. `Set` is a single upsert, so the
-	// TABLE is safe on its own — the pair below is not: two concurrent PUTs of max_jobs could store
-	// one value and leave the registry running at the other, which is the silent drift between the
-	// stored cap and the live one this feature exists to end. Human-rate route; the cost is nothing.
+	// TABLE is safe on its own — the pair below is not: the lock makes each store and its read of
+	// the stored cap one step, so two PUTs of max_jobs cannot read each other's value. It does not
+	// order the applies, which run outside it: the loop below re-reads the stored cap after each
+	// apply and applies again until they agree, so the live cap ends at the stored one.
 	//
 	// NOT deferred, and that is the point. `SetMaxRunning` pumps, `pump` emits `job.started`, and
 	// `events.Emit` calls its listeners SYNCHRONOUSLY and in order (never `go fn(e)`) — so the
@@ -149,7 +154,17 @@ func (s *Server) putSetting(w http.ResponseWriter, r *http.Request, key string) 
 	if key == settings.KeyMaxJobs {
 		// WITHOUT A RESTART. The registry pumps after raising, so a job that has been waiting for a
 		// slot starts on this request.
-		s.jobs.SetMaxRunning(resolved)
+		putSettingStored()
+		// Apply, then re-read: a PUT that stored after ours may have applied before us, and ours
+		// would then undo it. The last applier always applies the stored value.
+		for {
+			s.jobs.SetMaxRunning(resolved)
+			n := s.settings.MaxJobs()
+			if n == resolved {
+				break
+			}
+			resolved = n
+		}
 		out = append(out, jsonx.KV{K: "note", V: "In force now — no restart. Jobs already running " +
 			"run to completion, so lowering the cap cancelled nothing; it applies to the next job " +
 			"that starts."})
