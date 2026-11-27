@@ -373,7 +373,7 @@ func (a *lokiApply) run(ctx context.Context) stack.Outcome {
 	}
 	if len(errs) > 0 {
 		a.sink.Emit(log.Warn, strings.Join(errs, "\n"))
-		a.step(phaseLog, true, "non-fatal: Loki logged "+strconv.Itoa(len(errs))+" errors after restart: "+js.Truncate(errs[0], 300))
+		a.step(phaseLog, true, "non-fatal: Loki logged "+strconv.Itoa(len(errs))+" errors after restart: "+js.Truncate(redact.RedactText(errs[0], a.scrubs...), 300))
 	}
 
 	// 10. the event, outside every mutex (rule 14). A job that changed no row (every boot apply) has
@@ -427,7 +427,8 @@ func (a *lokiApply) outcome() stack.Outcome {
 }
 
 // lastLine returns a failed command's last non-empty stderr line, which is where Loki says why,
-// capped like every step message. When stderr is empty it returns the exit code.
+// capped like every step message. The caller scrubs first: a cut leaves a prefix no scrub
+// matches. When stderr is empty it returns the exit code.
 func lastLine(stderr string, code int) string {
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
 	if l := strings.TrimSpace(lines[len(lines)-1]); l != "" {
@@ -532,7 +533,7 @@ func (a *lokiApply) verify(runner exec.Runner, config, creds string) bool {
 	if out := strings.TrimSpace(res.Stderr); out != "" {
 		a.sink.Emit(log.Error, out)
 	}
-	a.step(phaseVerify, false, lastLine(res.Stderr, res.Code))
+	a.step(phaseVerify, false, lastLine(redact.RedactText(res.Stderr, a.scrubs...), res.Code))
 	return false
 }
 
