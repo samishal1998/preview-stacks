@@ -178,7 +178,8 @@ told the one caller holding that id.
 Exactly one fires per job, when it reaches a terminal state. All five share one payload shape.
 
 **`job.cancelled` is not a failure.** A person stopped the job with `POST /api/jobs/:id/cancel`; the
-shell command in flight was killed and every later one refused. **Nothing was undone** — whatever the
+shell command in flight was sent SIGTERM (and abandoned after 10 seconds if it hadn't exited) and every
+later one refused. **Nothing was undone** — whatever the
 job had already created or destroyed is still that way, which is why this is its own event and not a
 flavour of `job.failed`. `data.cancelledBy` names who stopped it.
 

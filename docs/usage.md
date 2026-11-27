@@ -1031,11 +1031,13 @@ $ curl -s -X POST -H "Authorization: Bearer $PSTACK_TOKEN" \
 }
 ```
 
-The command in flight is killed (SIGTERM) and every later hook is refused — a teardown is
+The command in flight is sent SIGTERM and every later hook is refused — a teardown is
 best-effort and keeps going past failures, so without that second half pressing stop would leave the
-remaining axes running. **Nothing is rolled back.** Run `verify` afterwards; that is the whole point
-of having it. A job that has already finished answers 409, not 404: the id is fine, the request is
-out of date.
+remaining axes running. A hook still running 10 seconds later is abandoned, whether it ignores
+SIGTERM, is still in its trap, or left a child holding its output: the job ends, and any child still
+running is not killed and may outlive it. **Nothing is rolled back.** Run `verify` afterwards; that
+is the whole point of having it. A job that has already finished answers 409, not 404: the id is
+fine, the request is out of date.
 
 The SSE stream replays the buffered log from the beginning, then streams live, then closes with a
 terminal frame — so attaching late still gets the whole story:
