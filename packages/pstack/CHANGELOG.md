@@ -9,6 +9,15 @@
 
 ### Changed
 
+- **API:** a write or a WebSocket upgrade with no bearer answers 403 `cross-origin request refused`
+  when `Sec-Fetch-Site` is neither `same-origin` nor `none`, or, with that header absent, when
+  `Origin` does not name the request's `Host`. The CLI, CI, the SDK and curl send neither header and
+  are unchanged.
+- **Forwarding:** a host that forwards answers the Down page, and wakes nothing, for a preview request
+  that already carries `X-Pstack-Forwarded-By`.
+- **Hooks:** a command still running 10 seconds after a cancel, or after bash exits with a child
+  holding its output, is abandoned: the job ends and that child may outlive it. A cancelled run
+  reports as cancelled, not as a bash that could not start.
 - **CLI:** `route`, `forward`, `migrate`, `pull` and `push` refuse `-n` with exit 3. They have no
   dry run and used to run for real.
 - **CLI:** `build-image --ui` ignores an exported `PSTACK_IMAGE`, which names the control image. Only
@@ -18,6 +27,12 @@
 
 ### Fixed
 
+- **Loki settings:** a step message cut at 300 characters no longer keeps the start of an S3 secret.
+- **Settings:** two concurrent `max_jobs` writes leave the live cap equal to the stored one.
+- **CLI:** `pstack init` refuses to run when it cannot read `control/.env`, instead of skipping its
+  safety check.
+- **API description:** `since`, `until`, `timestamps` and `grace` are in `openapi.yaml`, so
+  `pstack api` takes them.
 - **Jobs:** a job's record turns terminal only once its last transcript line is written and its
   stack is free. A client that waited for a job and at once replaced or deleted the deployment
   could get a 409 "has a job in flight". A cancel that arrives as a job ends answers 409, not
