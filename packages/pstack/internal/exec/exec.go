@@ -18,7 +18,13 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
+
+// grace is how long a command gets, after its SIGTERM or after bash exits, before its output pipes
+// are closed and bash is SIGKILLed. Ten seconds is docker's own stop default; it is also the longest
+// a TERM trap may spend cleaning up. A var only so a test can shorten it.
+var grace = 10 * time.Second
 
 // Result is what a command came back with.
 type Result struct {
@@ -130,6 +136,12 @@ func (r *runner) Run(cmd string, o RunOptions) Result {
 	// SIGTERM first, so a hook can trap it and clean up. The default would be SIGKILL, which a bash
 	// trap never sees. No process group: Bun did not kill one either, and that ceiling is parity.
 	c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
+	// Without a WaitDelay Run reads both pipes to EOF, so a child that outlives bash (`a && b`, a
+	// pipeline, a hook that ignores SIGTERM) held the job, and the stack with it, until that child
+	// exited. After the grace the pipes are closed and bash is SIGKILLed; the child is abandoned, not
+	// killed, and may outlive the job. The same clock runs when bash exits on its own and leaves a
+	// background child holding its output.
+	c.WaitDelay = grace
 	var stdout, stderr bytes.Buffer
 	c.Stdout = &stdout
 	c.Stderr = &stderr
@@ -137,16 +149,17 @@ func (r *runner) Run(cmd string, o RunOptions) Result {
 	// buffer on either stream cannot deadlock it.
 	err := c.Run()
 	code := 0
-	if err != nil {
-		if ee, ok := err.(*osexec.ExitError); ok {
-			code = ee.ExitCode()
-			if code == -1 {
-				code = 130 // killed by a signal
-			}
-		} else {
-			// bash itself could not start: report it as a failed command, not a crash.
-			return Result{OK: false, Code: 127, Stdout: stdout.String(), Stderr: err.Error()}
+	if c.ProcessState != nil {
+		// bash ran, so its exit status is the result whatever error Run returned: a cancel whose TERM
+		// trap exits 0 comes back as context.Canceled, a child left holding the output as
+		// ErrWaitDelay, and neither is a failure to start.
+		code = c.ProcessState.ExitCode()
+		if code == -1 {
+			code = 130 // killed by a signal
 		}
+	} else if r.o.Ctx.Err() == nil {
+		// bash itself could not start: report it as a failed command, not a crash.
+		return Result{OK: false, Code: 127, Stdout: stdout.String(), Stderr: err.Error()}
 	}
 	if r.o.Ctx.Err() != nil {
 		if code == 0 {

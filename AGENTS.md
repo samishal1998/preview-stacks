@@ -97,7 +97,7 @@ One package per responsibility (44 of them), named as the reference's files were
 | `stack` | `Up` / `Down` / `Verify` / `Status` / `Report`. Owns the failure semantics — **the whole product is in this package**. `Outcome.Leaked()` is THE leak scan, the one copy. |
 | `compose` | Builds `docker compose` command strings — or, when `spec.compose.orchestrator` is `swarm`, the `docker stack` ones from `swarm`. Owns the all-profiles-on-down rule, `ComposeSleep` (down **without** `-v`), `Shq`, and the loki-plugin check before an `up` of a logged deployment. |
 | `swarm` | Docker Swarm: `Swarmify` (plain compose → the v3 subset `docker stack deploy` accepts, faithfully, every change named), the `docker stack` command lines, node listing, `NodeAvailabilityCmd`/`NodeRmCmd` (drain, undrain, forget a gone node), and `JoinMaterial`/`SwarmReport` — shared by `GET /api/swarm/join` and `pstack swarm`, so the two cannot hand an operator different commands for one cluster. Owns `LokiVersion`, the one-line `LokiPluginInstall` and `MarkLokiPlugins` (per-node plugin reads). The leaf of the compose/autolabel/swarm triangle. |
-| `exec` | The only place a hook is spawned (`bash -c`, env as a REPLACEMENT, SIGTERM on cancel). Dry-run, output capture, `CaptureOutputs`, the `Runner` seam and its `Fake`. |
+| `exec` | The only place a hook is spawned (`bash -c`, env as a REPLACEMENT, SIGTERM on cancel, abandoned after 10 s). Dry-run, output capture, `CaptureOutputs`, the `Runner` seam and its `Fake`. |
 | `log` | The `Sink` seam: `Writer` (CLI), `Buffer` (API jobs), `Null` (tests). |
 
 **The control plane:**
@@ -507,7 +507,7 @@ packages byte-compatible with it, and they stay after the port because the contr
     never `go fn(e)`.
 15. Streams: pumps read to EOF → `wg.Wait()` → `cmd.Wait()` → the terminal frame. Never `Wait`
     while a pump is still reading. `exec.Command("bash", "-c", cmd)` with `cmd.Cancel` sending
-    SIGTERM (a hook may trap it); no `Setpgid`.
+    SIGTERM (a hook may trap it) and `WaitDelay` abandoning it 10 s later; no `Setpgid`.
 16. SQLite: one pooled connection. Inside `Store.Tx` use only the `*sql.Tx`; read `Rows` fully and
     close them before the next statement; a nested `db.*` call is a permanent self-deadlock.
 17. **Every `Test…`/`t.Run` carries a `// negative control:` line naming the mutation that fails
