@@ -1151,11 +1151,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	// Forwarding before wake-on-call, on purpose: waking a stack asleep here would start a stale copy
 	// on the host being retired; B wakes its own. The row is read only for a preview hostname, so the
 	// console's own requests never touch it. r.Host, for the reason the grafana. check above gives.
+	// A request that says it was already forwarded is not forwarded again and not woken either: the
+	// header is unauthenticated, so a host that forwards answers it with the Down page.
 	h := strings.ToLower(portRe.ReplaceAllString(r.Host, ""))
 	preview := s.previewHostname(h)
-	if _, fwd := r.Header[forwardedBy]; preview && !fwd {
+	if preview {
 		if f := s.forwardRow(); f != nil {
-			s.forwardTraffic(w, r, f)
+			if _, fwd := r.Header[forwardedBy]; fwd {
+				s.downPage(w, h)
+			} else {
+				s.forwardTraffic(w, r, f)
+			}
 			return
 		}
 	}

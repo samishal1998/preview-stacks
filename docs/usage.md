@@ -3319,7 +3319,8 @@ While it is set, A passes two kinds of request to B:
 A serves these itself:
 
 - a request carrying `X-Pstack-Forwarded-By`. A adds that header to everything it forwards, so A→B
-  and B→A both on still runs one deploy, on B;
+  and B→A both on still runs one deploy, on B. A visitor request carrying it gets A's Down page: A
+  does not wake a stack for it;
 - a share link's requests;
 - a job A itself holds, such as a `loki-apply`. The job list, `GET /api/jobs`, is B's;
 - the control hostnames (`control.`, `api.`, `loki.`, `grafana.`) and every other route.

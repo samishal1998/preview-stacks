@@ -135,7 +135,9 @@ func TestTrafficReachesB(t *testing.T) {
 }
 
 // negative control: move the forward block below the wake block → A answers its waking page and
-// starts a wake job, and B sees nothing.
+// starts a wake job, and B sees nothing; skip the forward row when the header is present → the
+// already-forwarded request gets the waking page and a wake job; answer the Down page for the
+// header without reading the row → with forwarding off no wake job starts.
 func TestTrafficForwardsInsteadOfWaking(t *testing.T) {
 	bs, hits, pool := tfB(t, tfEcho)
 	a, _ := tfA(t, pool)
@@ -152,8 +154,22 @@ func TestTrafficForwardsInsteadOfWaking(t *testing.T) {
 	if rec := tfGet(a, tfHost, nil); rec.Code != 200 || hits.Load() != 1 {
 		t.Fatalf("%d %.200q, B saw %d", rec.Code, rec.Body, hits.Load())
 	}
+	// Already forwarded: not forwarded again, and not woken here either.
+	tfDown(t, tfGet(a, tfHost, map[string]string{forwardedBy: "x"}), tfHost)
+	if hits.Load() != 1 {
+		t.Fatalf("B saw %d requests", hits.Load())
+	}
 	if i := slices.IndexFunc(a.jobs.List(), func(j jobs.Job) bool { return j.Action == jobs.Wake }); i >= 0 {
 		t.Fatalf("A started a wake: %+v", a.jobs.List()[i])
+	}
+
+	// With forwarding off the header decides nothing: this host wakes its own copy.
+	if err := store.DeleteForward(a.store.DB); err != nil {
+		t.Fatal(err)
+	}
+	tfGet(a, tfHost, map[string]string{forwardedBy: "x"})
+	if !slices.ContainsFunc(a.jobs.List(), func(j jobs.Job) bool { return j.Action == jobs.Wake }) {
+		t.Fatal("no wake with forwarding off")
 	}
 }
 
