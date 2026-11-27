@@ -38,7 +38,8 @@ func TestSleepIndexExactHostsAndGoRulesCaseInsensitively(t *testing.T) {
 }
 
 func TestTrafficMeterMovedResetUnreachable(t *testing.T) {
-	// negative control: use `>=` instead of `>` in Sample — the reset at 3000 counts as a visit.
+	// negative control: use `!=` instead of `>` in Sample's `total > prev` — the reset at 3000 counts
+	// as a visit. (`>=` passes here: 1 >= 7 is false. The unchanged router in the next test catches it.)
 	text := `traefik_router_requests_total{code="200",method="GET",protocol="http",router="app-wk@docker",service="app-wk@docker"} 5` + "\n"
 	ok := true
 	m := NewTrafficMeter("http://x/metrics", func(string) (string, bool) { return text, ok }, nil)
@@ -81,6 +82,20 @@ func TestTrafficMeterARouterThatAppearsAfterTheBaselineIsActivity(t *testing.T) 
 	}
 	if got := m.LastActivity([]string{"app-a"}); got != 0 {
 		t.Errorf("an unchanged router: last activity = %d, want 0", got)
+	}
+}
+
+// A series that reads zero has served no request, whenever it appeared.
+func TestTrafficMeterARouterThatAppearsAtZeroIsNotActivity(t *testing.T) {
+	// negative control: drop `&& total > 0` from the `!seen` arm in Sample — app-b reads 2000.
+	const a = `traefik_router_requests_total{code="200",method="GET",router="app-a@docker"} 5` + "\n"
+	text := a
+	m := NewTrafficMeter("http://x/metrics", func(string) (string, bool) { return text, true }, nil)
+	m.Sample(1000)
+	text = a + `traefik_router_requests_total{code="200",method="GET",router="app-b@docker"} 0` + "\n"
+	m.Sample(2000)
+	if got := m.LastActivity([]string{"app-b"}); got != 0 {
+		t.Errorf("a router that appears at zero: last activity = %d, want 0", got)
 	}
 }
 
