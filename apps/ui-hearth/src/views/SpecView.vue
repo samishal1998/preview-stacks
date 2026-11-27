@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * One stored spec. The source is a restricted read: the server sends it only to an authenticated
- * request and says `sourceWithheld` otherwise, which is not the same as an empty spec.
- */
+/** One stored spec. */
 import { computed, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
@@ -111,7 +108,7 @@ async function remove(): Promise<void> {
         <HBadge v-if="spec" :label="sentence(spec.kind)" :tone="spec.kind === 'shared' ? 'warning' : 'neutral'" variant="outline" />
         <HButton variant="secondary" icon="left" label="Specs" @click="router.push('/specs')" />
         <HButton v-if="spec && can('developer', auth)" variant="secondary" label="Use in a deployment" icon="right" @click="router.push(`/submit?spec=${encodeURIComponent(name)}`)" />
-        <HButton v-if="spec && can('developer', auth)" variant="secondary" label="Edit" :disabled="!!spec.sourceWithheld || edit.open" @click="startEdit" />
+        <HButton v-if="spec && can('developer', auth)" variant="secondary" label="Edit" :disabled="edit.open" @click="startEdit" />
         <HButton
           v-if="spec && can('developer', auth)"
           variant="danger"
@@ -141,11 +138,7 @@ async function remove(): Promise<void> {
         </template>
       </HDescriptionList>
 
-      <HAlert v-if="spec.sourceWithheld" tone="neutral" title="Source hidden" description="Sign in to see it.">
-        <RouterLink to="/settings">Settings</RouterLink>
-      </HAlert>
-
-      <HStack v-else-if="edit.open" direction="column" :gap="3">
+      <HStack v-if="edit.open" direction="column" :gap="3">
         <HInput v-model="edit.description" label="Description" />
         <MonoTextarea v-model="edit.spec" label="spec.yml" :rows="16" resize="vertical" />
         <MonoTextarea v-model="edit.compose" label="compose.yml" hint="Blank keeps the stored file." :rows="8" resize="vertical" />

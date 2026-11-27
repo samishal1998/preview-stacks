@@ -3,9 +3,8 @@ import { call, id } from './api';
 
 export type Kind = 'isolated' | 'shared';
 export type SpecMeta = { name: string; kind: Kind; description?: string; createdAt: number; updatedAt: number; requiredVars: string[] };
-/** `source` is sent only to an authenticated request; otherwise `sourceWithheld`. */
-export type SpecDetail = SpecMeta & { source?: string; sourceWithheld?: true };
-export type DeploymentSource = { id: string; specName: string | null; spec?: string; compose?: string | null; sourceWithheld?: true };
+export type SpecDetail = SpecMeta & { source?: string };
+export type DeploymentSource = { id: string; specName: string | null; spec?: string; compose?: string | null };
 export type SubmitResponse = { id: string; kind: Kind; stack: string; specName?: string | null; stackSharedWith?: string[]; swarmNotes?: string[] };
 
 /** A 404 here means a build without named specs: not an error. */

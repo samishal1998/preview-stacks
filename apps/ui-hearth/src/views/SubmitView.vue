@@ -78,9 +78,9 @@ const modeOptions = [
 
 // ── prefill from what is stored ─────────────────────────────────────────────────────────────────
 // The body is cleared FIRST on every id change: a leftover body from another deployment is valid
-// YAML, so the PUT would succeed and overwrite the wrong record. A failed or withheld fetch must
-// leave the form empty, never holding someone else's spec.
-const sourceState = ref<'idle' | 'loading' | 'loaded' | 'withheld' | 'failed'>('idle');
+// YAML, so the PUT would succeed and overwrite the wrong record. A failed fetch must leave
+// the form empty, never holding someone else's spec.
+const sourceState = ref<'idle' | 'loading' | 'loaded' | 'failed'>('idle');
 const forkOf = ref<string | null>(null);
 
 let seq = 0;
@@ -96,10 +96,6 @@ async function loadSource(dep: string): Promise<void> {
     return;
   }
   if (r.body.specName) forkOf.value = r.body.specName;
-  if (r.body.sourceWithheld) {
-    sourceState.value = 'withheld';
-    return;
-  }
   // A slow fetch must never overwrite what the person already typed.
   if (!spec.value) spec.value = r.body.spec ?? '';
   if (!compose.value) compose.value = r.body.compose ?? '';
@@ -232,13 +228,11 @@ const description = computed(() =>
 
     <HAlert v-if="copyFrom" tone="warning" title="Change the stack, not just the id">
       Two deployments on one stack share a compose project: tearing down either stops both.
-      <RouterLink v-if="sourceState === 'withheld'" to="/settings">Sign in to copy the spec.</RouterLink>
     </HAlert>
 
     <HAlert v-if="replacing && sourceState === 'loading'" tone="info" compact description="Loading the stored spec." />
     <HAlert v-else-if="replacing" :tone="sourceState === 'loaded' ? 'info' : 'warning'" :title="`Replacing ${id}`">
       <template v-if="sourceState === 'loaded'">Anything you delete stops being tracked but keeps running.</template>
-      <template v-else-if="sourceState === 'withheld'">Stored spec hidden. Paste the complete spec: anything you leave out stops being tracked but keeps running.</template>
       <template v-else>Stored spec unavailable. Paste the complete spec.</template>
     </HAlert>
 
