@@ -47,7 +47,7 @@ trap.
 ## 1. Sync and read what is unreleased
 
 ```bash
-cd /Volumes/S1/code/preview-stacks
+cd "$(git rev-parse --show-toplevel)"
 git ls-remote origin refs/heads/main | cut -c1-7    # remote main
 but status                                  # its 'common base'; a claude/release-* branch here already? stop and ask
 ```
@@ -57,7 +57,7 @@ every applied branch, other agents' included, so if the check reports conflicts 
 don't own, stop and ask. Otherwise `but pull`. Then read `origin/main`:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; R=samishal1998/preview-stacks
+cd "$(git rev-parse --show-toplevel)"; R=samishal1998/preview-stacks
 OLD=$(git show origin/main:packages/pstack/package.json | jq -r .version); : "${OLD:?}"
 git show origin/main:packages/pstack/CHANGELOG.md | sed -n '/^## Unreleased/,/^## [0-9]/p'
 gh api "repos/$R/compare/v$OLD...main" -q '.commits[] | .commit.message | split("\n")[0]'
@@ -124,7 +124,7 @@ the PR as `Minor: …` or `Patch: …`.
 ## 3. Prepare locally
 
 ```bash
-cd /Volumes/S1/code/preview-stacks
+cd "$(git rev-parse --show-toplevel)"
 bunx publish-kit bump minor --dry-run       # or patch: shows OLD -> NEW for the three npm packages
 bunx publish-kit bump minor                 # writes apps/ui + apps/ui-hearth + packages/client ONLY
 OLD=$(git show origin/main:packages/pstack/package.json | jq -r .version)
@@ -142,7 +142,7 @@ tag.
 Then fix the live mentions:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks
+cd "$(git rev-parse --show-toplevel)"
 OLD=$(git show origin/main:packages/pstack/package.json | jq -r .version); : "${OLD:?}"
 git grep -n 'Unreleased' -- ':!docs/*-plan.md'
 git grep -n -F "$OLD" -- ':!packages/pstack/CHANGELOG.md' ':!docs/*-plan.md' ':!bun.lock'
@@ -155,7 +155,7 @@ git grep -n -F "$OLD" -- ':!packages/pstack/CHANGELOG.md' ':!docs/*-plan.md' ':!
   `**Current version: X.Y.Z.**`. A "since 0.X.0" line is history, so it stays.
 
 ```bash
-cd /Volumes/S1/code/preview-stacks && bun run check   # turbo: Go vet + race + build, client/conformance tests + typecheck
+cd "$(git rev-parse --show-toplevel)" && bun run check   # turbo: Go vet + race + build, client/conformance tests + typecheck
 ```
 
 It has to be green. A red check is a fix for its own PR. Don't release around it or fold the fix
@@ -179,7 +179,7 @@ A yes covers steps 5 to 11. Any failure below that says "stop" needs a new yes.
 ## 5. Commit through GitButler
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; NEW=$V; : "${V:?}"
+cd "$(git rev-parse --show-toplevel)"; V=<X.Y.Z>; NEW=$V; : "${V:?}"
 but branch new claude/release-$NEW
 but status
 ```
@@ -194,7 +194,7 @@ Read two things off `but status`:
 Write the message to a file with a quoted heredoc so backticks survive, then commit:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; NEW=$V; : "${V:?}"
+cd "$(git rev-parse --show-toplevel)"; V=<X.Y.Z>; NEW=$V; : "${V:?}"
 m=$(mktemp)
 cat > "$m" <<'EOF'
 chore(release): X.Y.Z
@@ -220,7 +220,7 @@ Real messages from `git log origin/main --grep='chore(release)'`:
 ## 6. Push and open the PR
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; NEW=$V; : "${V:?}"
+cd "$(git rev-parse --show-toplevel)"; V=<X.Y.Z>; NEW=$V; : "${V:?}"
 but push claude/release-$NEW
 f=$(mktemp)
 cat > "$f" <<'EOF'
@@ -240,7 +240,7 @@ The owner's default is draft PRs, and the release request is the go-ahead to mar
 ## 7. Wait for CI, then merge
 
 ```bash
-cd /Volumes/S1/code/preview-stacks && .claude/skills/pstack-ship-stack/scripts/ci-green.sh <n>   # in the background
+cd "$(git rev-parse --show-toplevel)" && .claude/skills/pstack-ship-stack/scripts/ci-green.sh <n>   # in the background
 ```
 
 `main` has no branch protection, so nothing stops a merge on red. Waiting is your job. Require exit
@@ -251,7 +251,7 @@ empty result has been read as green before.
   with `gh run rerun <run-id> --failed`. Otherwise stop and report, and don't merge.
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; n=<n>; : "${n:?}"
+cd "$(git rev-parse --show-toplevel)"; n=<n>; : "${n:?}"
 sha=$(gh pr view "$n" --json headRefOid -q .headRefOid)
 gh pr merge "$n" --rebase --match-head-commit "$sha"
 gh pr view "$n" --json state,mergedAt -q '"\(.state) \(.mergedAt)"'   # MERGED <time>
@@ -295,7 +295,7 @@ tag POST leaves an orphan tag object.
 ## 9. Watch release.yml
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; : "${V:?}"
+cd "$(git rev-parse --show-toplevel)"; V=<X.Y.Z>; : "${V:?}"
 id=$(gh run list --workflow release.yml --branch "v$V" -L 1 --json databaseId -q '.[0].databaseId'); : "${id:?no run yet, list again}"
 gh run watch "$id" --exit-status --interval 30 > /dev/null
 gh run view "$id" --json conclusion,jobs -q '.conclusion, (.jobs[] | "\(.name)\t\(.conclusion)")'
@@ -307,7 +307,7 @@ rejected npm token alone holds the npm job for 5 of them.
 ### `verify` failed
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; id=<run id>; : "${id:?}"
+cd "$(git rev-parse --show-toplevel)"; id=<run id>; : "${id:?}"
 gh run view "$id" --log-failed | cut -f3- | grep -E -- '--- FAIL|_test\.go:[0-9]+|panic:|##\[error\]' | head -20
 ```
 
@@ -330,7 +330,7 @@ Go to step 10 either way. The job's color says nothing reliable.
 ## 10. Check what shipped
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; : "${V:?}"          # the script path is repo-relative
+cd "$(git rev-parse --show-toplevel)"; V=<X.Y.Z>; : "${V:?}"          # the script path is repo-relative
 gh release view "v$V" --json assets -q '.assets[].name'
 # pstack_darwin_amd64 pstack_darwin_arm64 pstack_linux_amd64 pstack_linux_arm64 checksums.txt install.sh
 .claude/skills/pstack-release/scripts/verify-npm.sh "$V"          # optional 2nd arg: run id
@@ -363,7 +363,7 @@ has `id-token: write`; nothing else exists.) Tell the owner, tersely: the binari
 not. Export the tag and hand them the directory:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; : "${V:?}"
+cd "$(git rev-parse --show-toplevel)"; V=<X.Y.Z>; : "${V:?}"
 d=$(mktemp -d) && gh api "repos/{owner}/{repo}/tarball/v$V" | tar -xz -C "$d" --strip-components=1 && echo "$d"
 ```
 
@@ -380,7 +380,7 @@ that command. The flag is read from publish-kit's source, not yet run here.
 When they say it is done:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks; V=<X.Y.Z>; : "${V:?}"
+cd "$(git rev-parse --show-toplevel)"; V=<X.Y.Z>; : "${V:?}"
 .claude/skills/pstack-release/scripts/verify-npm.sh "$V"          # expect exit 2: on npm, published by hand
 ```
 

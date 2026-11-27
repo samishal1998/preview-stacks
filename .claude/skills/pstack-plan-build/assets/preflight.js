@@ -9,11 +9,11 @@ export const meta = {
 //   plan         string  required  repo-relative plan, e.g. 'docs/loki-logging-slice-3-plan.md'
 //   spec         string  required  the binding spec (durable path)
 //   specSection  string  optional  heading inside `spec` when it covers more than this plan
-//   repo         string  optional  default '/Volumes/S1/code/preview-stacks'
+//   repo         string  required  this checkout: `git rev-parse --show-toplevel`
 // Returns { pairRows, taskRows, conflicts }. The controller writes both tables to the ledger and rules on every conflict.
 
-for (const k of ['plan', 'spec']) if (!args || !args[k]) throw new Error(`args.${k} is required`)
-const REPO = args.repo || '/Volumes/S1/code/preview-stacks'
+for (const k of ['plan', 'spec', 'repo']) if (!args || !args[k]) throw new Error(`args.${k} is required`)
+const REPO = args.repo
 const SECTION = args.specSection ? `, section "${args.specSection}"` : ''
 
 const SCHEMA = {

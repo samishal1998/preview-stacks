@@ -7,9 +7,9 @@ context no longer remembers them. Second, never re-dispatch a task that has a `T
 Setup used below:
 
 ```bash
-cd /Volumes/S1/code/preview-stacks
+cd "$(git rev-parse --show-toplevel)"                    # <repo> and <slug> below: SKILL.md §1
 WS=.superpowers/sdd/<plan-basename>
-RUN=~/.claude/projects/-Volumes-S1-code-preview-stacks/<session>/subagents/workflows/wf_<run id>
+RUN=~/.claude/projects/<slug>/<session>/subagents/workflows/wf_<run id>
 J=$RUN/journal.jsonl
 grep -n 'complete (commits' "$WS/progress.md"            # finished tasks
 tail -5 "$WS/progress.md"                                # where it stopped
@@ -23,7 +23,7 @@ return value.
 Resume the same run with the **identical** args, taken from `$WS/launch-args.json`:
 
 ```
-Workflow({ scriptPath: "/Volumes/S1/code/preview-stacks/.claude/skills/pstack-plan-build/assets/build.js",
+Workflow({ scriptPath: "<repo>/.claude/skills/pstack-plan-build/assets/build.js",
            resumeFromRunId: "<run id>", args: <identical args> })
 ```
 
@@ -114,12 +114,12 @@ The session scratchpad (`/private/tmp/claude-501/<project>/<session>/scratchpad`
 restart. Every agent's structured return survives in the journals:
 
 ```bash
-grep -l '<a distinctive phrase>' ~/.claude/projects/-Volumes-S1-code-preview-stacks/*/subagents/workflows/wf_*/journal.jsonl
+grep -l '<a distinctive phrase>' ~/.claude/projects/<slug>/*/subagents/workflows/wf_*/journal.jsonl
 jq -c 'select(.type=="result") | .result' <that journal> > recovered.jsonl
 ```
 
 To prevent it, write specs, plans and decision logs to `docs/` or to
-`~/.claude/projects/-Volumes-S1-code-preview-stacks/<feature>-artifacts/` from the start.
+`~/.claude/projects/<slug>/<feature>-artifacts/` from the start.
 
 ## 8. The fix loop spins on a browser check
 

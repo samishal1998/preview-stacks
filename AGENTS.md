@@ -152,7 +152,7 @@ Foundations under `internal/` with no product logic: `omap` (the ordered map eve
 against `packages/conformance/golden/facts` — what the reference runtime measurably did.
 
 Every package has a `_test.go` beside it (~580 Go test functions). The black-box suite is
-`packages/conformance` (342 tests in 32 files: every route group, 106 CLI transcripts, a complete
+`packages/conformance` (349 tests in 33 files: every route group, 106 CLI transcripts, a complete
 host fixture). `packages/client/test/client.test.ts` drives the client against the spawned binary —
 that is the anti-drift check for the SDK.
 
@@ -713,7 +713,7 @@ three Loki slices, several blocking). The ledger is `.superpowers/sdd/<plan>/pro
 `Ruling: <what> — <why> — <cost if wrong>` per decision. Per task: implementer → reviewer → up to 5
 fix rounds → an adjudicator at the cap. A plan's line numbers are hints; the tree wins. **Durable
 artifacts never live in `/tmp`** (the scratchpad is wiped on restart; a spec was lost that way):
-`docs/`, or `~/.claude/projects/-Volumes-S1-code-preview-stacks/loki-artifacts/` for session-only
+`docs/`, or `~/.claude/projects/<this checkout's slug>/<feature>-artifacts/` for session-only
 material (slice-2/3 specs, owner decisions, rulings X1–X3, PR bodies). Recipes and harness
 recoveries: the `pstack-plan-build` and `pstack-ship-stack` skills.
 

@@ -4,7 +4,7 @@
  *
  * As a module (write the driver in $RUN, never in the repo or /tmp):
  *
- *   import { open } from '/Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/cdp.ts';
+ *   import { open } from '<repo>/.claude/skills/pstack-ui-verify/scripts/cdp.ts';   // <repo> = git rev-parse --show-toplevel
  *   const p = await open();                       // label "default": reads its run.env, opens a new tab
  *   await p.login(p.env.SPA);                     // p.env.API for the basic UI
  *   await p.nav(`${p.env.SPA}/control`);
@@ -22,9 +22,11 @@
  * the page's globals, never this module's variables. A string is still accepted as a raw expression.
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const ROOT = process.env.PSTACK_UIV_ROOT ?? join(process.env.HOME ?? '', '.claude/projects/-Volumes-S1-code-preview-stacks/ui-verify');
+// This checkout's Claude project dir: the repo path with every non-alphanumeric as "-". serve.sh derives the same.
+const REPO = resolve(import.meta.dir, '../../../..');
+const ROOT = process.env.PSTACK_UIV_ROOT ?? join(process.env.HOME ?? '', '.claude/projects', REPO.replace(/[^A-Za-z0-9]/g, '-'), 'ui-verify');
 
 type Fn = (...args: any[]) => unknown;
 

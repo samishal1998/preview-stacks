@@ -42,7 +42,7 @@ Acceleration is HVF, so the VM runs at native speed.
 ## 1. Build the binary the VM will run
 
 ```bash
-cd /Volumes/S1/code/preview-stacks
+cd "$(git rev-parse --show-toplevel)"   # your checkout
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /tmp/pstack-linux-arm64 ./packages/pstack/cmd/pstack
 ```
 

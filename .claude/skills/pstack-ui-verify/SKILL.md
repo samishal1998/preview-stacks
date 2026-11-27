@@ -11,14 +11,14 @@ panel beside them (AGENTS.md, *UI work*). Review loops have also spun five fix r
 browser check not performed". The fix for both is the same: serve the real binary, open the real
 page, and look. This skill makes that one start command, one driver, and one stop command.
 
-What it touches: a run directory under
-`~/.claude/projects/-Volumes-S1-code-preview-stacks/ui-verify/<label>/` and processes on
-`127.0.0.1`/`localhost`. It never writes to the repo, never uses a real docker daemon, and has no
+What it touches: a run directory `<run>` = `~/.claude/projects/<slug>/ui-verify/<label>/` (`<slug>`
+is this checkout's path with every non-alphanumeric as `-`; `start` prints it as `RUN=`) and
+processes on `127.0.0.1`/`localhost`. It never writes to the repo, never uses a real docker daemon, and has no
 VCS or outward-facing step. The token and admin password it sets are throwaway values for a loopback
 server; never point any of this at a real host or put a real host's token in it.
 
-Scripts (all in `/Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/`; call
-them by that absolute path, since a subagent's cwd resets between calls):
+Scripts (all in `.claude/skills/pstack-ui-verify/scripts/`; the commands below run from the repo
+root, `<repo>` = `git rev-parse --show-toplevel`, which is where a subagent's cwd resets to):
 
 | Script | Does |
 |---|---|
@@ -30,8 +30,8 @@ them by that absolute path, since a subagent's cwd resets between calls):
 ## 1. Start
 
 ```bash
-bash /Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/serve.sh start            # label "default", arms swarm loki plugins
-bash /Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/serve.sh start grafana-nav loki grafana
+bash .claude/skills/pstack-ui-verify/scripts/serve.sh start            # label "default", arms swarm loki plugins
+bash .claude/skills/pstack-ui-verify/scripts/serve.sh start grafana-nav loki grafana
 ```
 
 It takes ~10–30 s (a Go build, then three health waits) and returns once everything answers, so no
@@ -65,6 +65,11 @@ clicked.
 are picked free each run; set `API_PORT`, `UI_PORT`, `CDP_PORT` to pin them. Different labels can run
 side by side.
 
+The browser: on macOS, Google Chrome in `/Applications`. On Linux, `google-chrome` or `chromium` on
+PATH, else the newest Chromium under `~/.cache/ms-playwright/`, run with `--no-sandbox` (Ubuntu's
+AppArmor denies the sandbox; `CHROME_FLAGS` replaces that flag). `CHROME=<path>` picks another on
+either. With none, `start` fails with `no browser: set CHROME=…`.
+
 The basic UI is embedded in the binary, so an edit to `packages/pstack/ui/index.html` needs a
 restart (stop + start rebuilds). The advanced UI is vite from source: an `apps/ui` edit shows up on
 the next `nav()` without a restart.
@@ -75,7 +80,7 @@ A fresh server has no deployments. To see a deployment page, register one throug
 run's token. Hooks run in real `bash` on this machine, so keep them `true`; docker calls hit the shim.
 
 ```bash
-source ~/.claude/projects/-Volumes-S1-code-preview-stacks/ui-verify/default/run.env
+source <run>/run.env          # <run> is the RUN= path start printed
 curl -sf -X PUT -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   "$API/api/deployments/demo" -d '{"spec":"version: 1\nstack: demo\naxes:\n  - name: db\n    up: \"true\"\n    down: \"true\"\n"}'
 curl -sf -X POST -H "authorization: Bearer $TOKEN" "$API/api/deployments/demo/up"
@@ -87,8 +92,8 @@ curl -sf -X POST -H "authorization: Bearer $TOKEN" "$API/api/deployments/demo/up
 1280 and 320 wide, light and dark, with one JSON line of facts each.
 
 ```bash
-bun /Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/cdp.ts shots default spa / /control /swarm
-bun /Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/cdp.ts shots default basic /
+bun .claude/skills/pstack-ui-verify/scripts/cdp.ts shots default spa / /control /swarm
+bun .claude/skills/pstack-ui-verify/scripts/cdp.ts shots default basic /
 ```
 
 Each line: `file`, `url`, `title`, `heading`, `width`, `overflowX` (true = the page scrolls sideways,
@@ -100,8 +105,8 @@ its light and dark shots are the same.
 with `bun`:
 
 ```ts
-// ~/.claude/projects/-Volumes-S1-code-preview-stacks/ui-verify/default/check.ts
-import { open } from '/Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/cdp.ts';
+// <run>/check.ts — outside the repo, so the import is absolute
+import { open } from '<repo>/.claude/skills/pstack-ui-verify/scripts/cdp.ts';
 
 const p = await open('default');
 try {
@@ -170,9 +175,11 @@ does not explain.
 ## 4. Stop — always
 
 ```bash
-bash /Volumes/S1/code/preview-stacks/.claude/skills/pstack-ui-verify/scripts/serve.sh stop default
-pgrep -fl 'ui-verify/default|apps/ui/node_modules/.bin/vite' || echo clean
+bash .claude/skills/pstack-ui-verify/scripts/serve.sh stop default
+ps -ewwo pid,args | grep -E '[u]i-verify/default|apps/ui/node_modules/[.]bin/vite' || echo clean
 ```
+
+`ps` and the brackets, not `pgrep -f`: on Linux that matches the shell running it. Run those two lines alone: a call that names the run dir elsewhere matches itself. `-ww` keeps macOS from cutting the line.
 
 The path matches this run's `pstack` and Chrome; vite's command line carries only its `--port`, so a
 vite listed there may belong to another run (compare the port with the `SPA` you had). Stop even
@@ -208,7 +215,7 @@ paths and facts, not with "it looked fine".
   would silently keep old credentials; `start` wipes `data/` for that reason. Seed state per run.
 - **Never write run output to `/tmp` or the session scratchpad** — both are wiped on session restart,
   and a lost screenshot is a check that has to be redone. Everything here goes under
-  `~/.claude/projects/-Volumes-S1-code-preview-stacks/ui-verify/`.
+  `~/.claude/projects/<slug>/ui-verify/`.
 - **`prefers-color-scheme` only reaches the SPA while its theme setting is "system"**
   (`pstack.ui.theme` in localStorage), the default once storage is cleared. If you picked a theme in
   Settings, `scheme()` does nothing.
