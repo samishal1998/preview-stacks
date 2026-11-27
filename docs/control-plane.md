@@ -95,6 +95,12 @@ reconfigure when the domain changes or a second hostname is added. Hard-coding
 `https://api.<domain>` into the UI would buy nothing and cost a CORS policy on an API that can
 destroy infrastructure.
 
+**A write or a WebSocket upgrade from another origin is refused.** A request with no bearer that is
+not GET, HEAD or OPTIONS, or that upgrades, answers 403 `cross-origin request refused` when
+`Sec-Fetch-Site` is neither `same-origin` nor `none`, or, when that header is absent, when `Origin`'s
+host and port are not the request's `Host`. A request with neither header passes; login, logout and
+bootstrap run before the check.
+
 Per-PR hostnames are **flat and dash-separated**. A wildcard certificate — and a wildcard DNS
 record — matches exactly **one** label: `backend-pr-1.<domain>` is covered, `backend.pr-1.<domain>`
 is not. Nesting the labels is a silent break, because DNS resolves and only TLS fails.

@@ -106,6 +106,38 @@ describe('authentication — every route behind the gate, three ways through it'
     }
   });
 
+  test('a session write sent by another origin is refused; a bearer and a read are not', async () => {
+    const s = await boot();
+    const { base } = s;
+    try {
+      const account = JSON.stringify({ username: 'sami', password: 'correct-horse' });
+      await fetch(`${base}/api/auth/bootstrap`, { method: 'POST', headers: jsonHeaders, body: account });
+      const login = await fetch(`${base}/api/auth/login`, { method: 'POST', body: account });
+      const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+      const create = (username: string, headers: Record<string, string>) =>
+        fetch(`${base}/api/users`, { method: 'POST', headers, body: JSON.stringify({ username, password: 'correct-horse' }) });
+
+      // Sec-Fetch-Site decides when a browser sends it; without it, Origin must be the Host.
+      const refused: Record<string, string>[] = [{ 'sec-fetch-site': 'same-site' }, { 'sec-fetch-site': 'cross-site' }, { origin: 'https://pr-1.preview.example.com' }];
+      for (const h of refused) {
+        const r = await create('refused', { cookie, ...h });
+        expect(r.status).toBe(403);
+        expect(await r.json()).toEqual({ error: 'cross-origin request refused' });
+      }
+      expect((await create('own-page', { cookie, 'sec-fetch-site': 'same-origin' })).status).toBe(201);
+      expect((await create('own-host', { cookie, origin: base })).status).toBe(201);
+      expect((await create('neither', { cookie })).status).toBe(201);
+      expect((await create('bearer', { ...authz, 'sec-fetch-site': 'same-site' })).status).toBe(201);
+
+      const list = await fetch(`${base}/api/users`, { headers: { cookie, 'sec-fetch-site': 'same-site' } });
+      expect(list.status).toBe(200);
+      const names = ((await list.json()) as { users: Array<{ username: string }> }).users.map((u) => u.username);
+      expect(names.sort()).toEqual(['bearer', 'neither', 'own-host', 'own-page', 'sami']);
+    } finally {
+      await s.stop();
+    }
+  });
+
   test('a wrong password and an unknown user produce the same refusal', async () => {
     // Naming which half failed turns the login form into a username oracle.
     const s = await boot();

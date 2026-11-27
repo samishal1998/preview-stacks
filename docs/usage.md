@@ -791,6 +791,10 @@ The token gates **every route, reads included** — since 0.10.0 the only things
 a credential are `/api/health` and the login page. A browser gets in with a session cookie instead,
 which is also what lets the log stream use `EventSource` (it cannot send headers).
 
+Without a bearer, a write or a WebSocket upgrade sent by another origin's page answers 403
+`cross-origin request refused`: `Sec-Fetch-Site` must be `same-origin` or `none`, or, when that header
+is absent, `Origin` must name the request's own `Host`. A request with neither header passes. A proxy that drops the port from `Host` (nginx `$host`) makes a plain-http UI on a non-default port fail that check: pass `$http_host`.
+
 The token itself is **`root`** and passes everything. Accounts are weaker than it and differ from
 each other: each carries a **role**, and what each role may reach is
 [7e](#7e-who-can-do-what-the-four-roles-0320).
