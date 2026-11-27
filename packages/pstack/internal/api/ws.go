@@ -74,8 +74,8 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request, dep *regi
 		return nil
 	}
 	argv := s.opts.TerminalArgv(c.ID, shell)
-	// No Origin check — parity with the reference (documented deviation); the session cookie is
-	// the credential and this is behind the gate.
+	// The library's Origin check stays off: handle() has already refused an upgrade another origin's
+	// page sent (crosssite.go), and one rule decides, not two that disagree behind a proxy.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		_ = s.terminals.Close(sessionID)

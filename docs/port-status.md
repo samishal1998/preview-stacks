@@ -36,7 +36,7 @@ Deliberate, each with its reason. None is observable by the UI or the client SDK
 | A notifier delivery that cannot connect (stored error, test result) | `Unable to connect. Is the computer able to access the url?` | `dial tcp …: connection refused` | the runtime's sentence; the URL inside it is redacted either way |
 | Ordering of routing files and registry hosts | ICU `localeCompare` | byte order | no ICU in a static binary |
 | `PUT`/`DELETE` deployment vs a lifecycle `POST` | a small check-then-act window | held under the stack's job lock → the ordinary 409 | strictly tighter |
-| The terminal WebSocket | no Origin check | no Origin check | parity — a separate change if wanted |
+| The terminal WebSocket | no Origin check | no Origin check | parity at the port. Since changed: an upgrade from another origin is 403 (`internal/api/crosssite.go`) |
 
 ## What stays TypeScript
 

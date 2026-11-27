@@ -1225,6 +1225,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "this link is read-only and scoped to one deployment")
 		return
 	}
+	// A principal is not enough for a write or an upgrade another origin's page sent: crosssite.go.
+	if crossSite(r) {
+		writeError(w, 403, "cross-origin request refused")
+		return
+	}
 	// A share link gets the STORED variables only.
 	vars := map[string]string{}
 	if who.Kind != auth.KindShare {
