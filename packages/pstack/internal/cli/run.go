@@ -118,7 +118,7 @@ func run(argv []string, io IO) *Exit {
 	}
 	// These talk to the API directly and never read DryRun: refuse -n rather than run for real.
 	switch args.Cmd {
-	case "route", "forward", "migrate", "pull", "push":
+	case "route", "forward", "migrate", "ssh", "pull", "push":
 		if args.DryRun {
 			return fail(args.Cmd + " has no dry run. Nothing ran.")
 		}
@@ -388,6 +388,9 @@ func run(argv []string, io IO) *Exit {
 
 	case "scaler":
 		return scalerCmd(args, io)
+
+	case "ssh":
+		return sshCmd(args, io)
 
 	case "serve":
 		return Serve(ServeOptions{UIHTML: io.UIHTML, ShareHTML: io.ShareHTML, OpenAPISpec: io.OpenAPISpec, Stdout: out, Stderr: errOut, Env: io.Env})

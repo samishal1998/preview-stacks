@@ -123,6 +123,10 @@ point a route at the current deployment: `pstack route create checkout <deployme
 answers as `<surface>-checkout` too, with no redeploy. A held route is refused without `--force`.
 `pstack route ls|unassign|rm` do the rest (the API is `/api/custom-routes`).
 
+**A shell in a container:** `pstack ssh <hostname>` or `pstack ssh --stack <id> --app <service>`.
+Not SSH; line mode with no TTY. Pipe commands in: `echo 'env' | pstack ssh …` exits with the
+shell's status.
+
 **Flatten per-PR hostnames with dashes.** A certificate wildcard matches exactly **one** label:
 `backend-pr-1.<domain>` is covered by `*.<domain>`; `backend.pr-1.<domain>` is **not**.
 

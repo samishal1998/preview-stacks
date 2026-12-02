@@ -130,7 +130,7 @@ One package per responsibility (44 of them), named as the reference's files were
 | `inspect` | What is actually running + what Traefik was told. Answers "why does the hostname 404". Discovers the control stack's `loki` (`LokiPushURL`) and `grafana` (`GrafanaOnChecked`; `ok=false` when docker did not answer) containers. Never returns a raw `docker inspect` (it contains the container's whole environment). |
 | `readiness` | Post-deploy watch: containers → ready / failed / timedout. Observational only; it starts and repairs nothing. |
 | `redact` | Redaction for anything a human is shown. |
-| `terminal` | The container shell. **The most dangerous route in the codebase** — read its header before touching it. |
+| `terminal` | The container shell, and its CLI client (`client.go`, what `pstack ssh` runs). **The most dangerous route in the codebase** — read its header before touching it. |
 | `spec/subdomains.go`, `autolabel`, `routing` | Traefik wiring: wildcard routing, generated labels, dynamic-config files. `autolabel` also injects the Loki `logging:` block (`InjectLogging`, inside `MaterializeCompose`) and refuses a preview naming a control hostname. |
 
 **Persistence and delivery:**
@@ -152,7 +152,7 @@ Foundations under `internal/` with no product logic: `omap` (the ordered map eve
 against `packages/conformance/golden/facts` — what the reference runtime measurably did.
 
 Every package has a `_test.go` beside it (~580 Go test functions). The black-box suite is
-`packages/conformance` (349 tests in 33 files: every route group, 106 CLI transcripts, a complete
+`packages/conformance` (354 tests in 34 files: every route group, 106 CLI transcripts, a complete
 host fixture). `packages/client/test/client.test.ts` drives the client against the spawned binary —
 that is the anti-drift check for the SDK.
 

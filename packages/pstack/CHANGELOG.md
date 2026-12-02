@@ -6,6 +6,9 @@
 
 - **Client:** `deployments.subdomains(id)` and `deployments.setSubdomains(id, service, depth)`;
   `deployments.logs()` takes `until`; `notifiers.meta()` types each type's `fields`.
+- **CLI:** `pstack ssh <hostname>` or `pstack ssh --stack <deployment> --app <service>`: a shell in
+  that container through the API's terminal route. Not SSH: no keys, no port. Line mode, no TTY;
+  exits with the shell's status.
 
 ### Changed
 

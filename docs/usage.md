@@ -1015,7 +1015,7 @@ disagree. `ETag` is the version; the body only changes when the binary does.
 
 **Three routes are deliberately absent**: the two SSE streams and the WebSocket terminal. A command
 runs one request and prints the answer, so each would buffer an endless response. Use
-`curl -N` for the streams, and the UI for the terminal.
+`curl -N` for the streams, and [`pstack ssh`](#pstack-ssh) or the UI for the terminal.
 
 ### Stop a running job
 
@@ -1849,6 +1849,40 @@ staging  deleted
 
 `--json` prints the API's body instead. A refusal exits 1 with the server's sentence; bad usage
 exits 3.
+
+### `pstack ssh`
+
+A shell in a stack's container, from your terminal. It is the container terminal's CLI client, not
+SSH: no keys, no port 22, nothing new listening. It talks to `PSTACK_API_URL` as `PSTACK_TOKEN`
+(`developer` or higher), and every session is in the terminal-session history.
+
+```console
+$ pstack ssh frontend-pr-123.preview.example.com
+$ pstack ssh --stack pr-123 --app frontend
+$ echo 'bin/rails db:migrate:status' | pstack ssh --stack pr-123 --app api --shell bash
+```
+
+| Flag | Does |
+|---|---|
+| `<hostname>` | the container whose router serves that host. Matched against the hosts the API reports (label routers, then custom routes); the name is never split on `-` |
+| `--stack <id>` | the deployment |
+| `--app <service>` | the compose service |
+| `--container <name>` | which container, when the service has several |
+| `--shell <name>` | `sh` (default), `bash`, `ash`, `zsh`, `fish` |
+
+**Line mode.** The container has no TTY: no prompt, no `^C` forwarding (`^C` ends the session and
+the server kills the shell), no curses, no readline. The shell's stdout and stderr both arrive on
+stdout; `[pstack]` notices go to stderr. Output is held while stdout is not being read (a pager),
+up to 256 MiB; past that the session ends ten seconds later with `connection lost`.
+
+**End of input sends `exit`.** The protocol has no half-close, so `^D` or the end of a pipe becomes
+a line reading `exit`. At a shell prompt that ends the session with the last command's status. A
+program that is reading stdin at that moment (`cat > file`, `psql`) receives that line as data and
+no EOF.
+
+**Exit** is the shell's status. 1 when the session failed: no route serves the host, the container
+is not running, a task on another swarm node (the server's sentence is printed as it came), a lost
+connection. 3 for bad usage. A sleeping stack has no routers and no containers, so wake it first.
 
 ### Choose a TLS mode
 
@@ -4025,9 +4059,10 @@ pstack <up|down|verify|status|validate|init|serve|swarm|…> [flags]
 | `push config` | apply such a file onto the host at `PSTACK_API_URL`. **Creates, never overwrites**; names every registry and notifier URL it would trust and asks first (`-y` to skip the question and the list). Not transactional — a failure leaves what it already wrote. | 0 · 1 · 3 |
 | `forward [set <url>\|off]` | where the host at `PSTACK_API_URL` [forwards](#7f-move-stacks-to-another-host-0460) its deploys and unserved visitors. `set` checks the target first and needs `PSTACK_FORWARD_TOKEN`; `set` and `off` need an admin. | 0 · 1 · 3 |
 | `migrate` | copy deployments from `--from` to `--to` and match each one's state there; `--sleep-source` is a sleep pass: no copy, sleeps the source copies the target holds. Never `down`. **Exit 1 when any failed**; a re-run catches up. | 0 · 1 · 3 |
+| `ssh <hostname>` · `ssh --stack <id> --app <service>` | a [shell in that container](#pstack-ssh) through the API. Line mode, no TTY. Not SSH. | the shell's · 1 · 3 |
 | `scaler` | the [worker scaler](#7g-worker-scaler-0460) daemon, run by the control stack's `scaler` container (`init --scaler on`). Configured by environment only. Runs until SIGTERM, finishing a running Tofu command first. **Exit 1** when another `pstack scaler` holds the state directory or OpenTofu cannot be installed; 3 without `PSTACK_TOKEN`. | 0 · 1 · 3 |
 
-`init`, `serve`, `swarm`, `route`, `pull`/`push`, `forward`, `migrate` and `scaler` are **spec-free**: they act on the host and on the registry, so none of
+`init`, `serve`, `swarm`, `route`, `pull`/`push`, `forward`, `migrate`, `ssh` and `scaler` are **spec-free**: they act on the host and on the registry, so none of
 them loads `preview.yml` or fails because it is absent.
 
 Every teardown step is recorded non-fatally, so `down` in practice returns 0 or 2 — a failed
@@ -4039,7 +4074,7 @@ Every teardown step is recorded non-fatally, so `down` in practice returns 0 or 
 | Flag | Applies to | Effect |
 |---|---|---|
 | `-f`, `--file <path>` | all but `init` `serve` | spec file. Default `preview.yml`. |
-| `-n`, `--dry-run` | `up` `down` `verify` `init` | print each step, execute nothing. Prints step **labels**, not shell commands. **A green dry-run proves ordering, never absence** — `requires` asserts and `init`'s preconditions are skipped and report ok, so `init -n` says nothing about whether Docker or the control image exist. `route` `forward` `migrate` `pull` `push` have no dry run and refuse `-n` (exit 3). |
+| `-n`, `--dry-run` | `up` `down` `verify` `init` | print each step, execute nothing. Prints step **labels**, not shell commands. **A green dry-run proves ordering, never absence** — `requires` asserts and `init`'s preconditions are skipped and report ok, so `init -n` says nothing about whether Docker or the control image exist. `route` `forward` `migrate` `ssh` `pull` `push` have no dry run and refuse `-n` (exit 3). |
 | `-v`, `--verbose` | all | echo each command as `$ <cmd>` plus its stdout/stderr, indented `\|`. Ignored under `--dry-run`. |
 | `-q`, `--quiet` | all | narrower than it sounds: on its own it suppresses only the `stack: …` header. Step lines (`→ …`) and the final report **always print**. Combined with `-n` it also drops the `[dry-run]` lines. |
 | `--set K=V` | all | define/override a spec variable; repeatable. Wins over the ambient environment, but a key the spec's own `env:` defines still wins over `--set`. |
@@ -4061,6 +4096,7 @@ Every teardown step is recorded non-fatally, so `down` in practice returns 0 or 
 | `--via <ip[:port]>` | `forward set` | where to connect; the URL's host stays the Host header and TLS name. For a URL that still resolves to this host ([7f](#7f-move-stacks-to-another-host-0460)). |
 | `--from <API URL>` `--to <API URL>` | `migrate` | the source and target hosts. Both **required**. |
 | `--sleep-source` | `migrate` | a sleep pass: no copy, no change on the target; sleep each running source copy the target holds. Never `down`. |
+| `--stack <id>` `--app <service>` `--container <name>` `--shell <name>` | `ssh` | which container, and which shell. See [`pstack ssh`](#pstack-ssh). |
 | `--admin-user <name>` | `cloud-init` | the first UI account, created on first boot. **Prompted** when absent unless `-y`. Its password comes from `--admin-password`, or is generated and printed beside the username |
 | `--admin-password <pw>` | `cloud-init` | that account's password. Refused without `--admin-user`. Never prompted — an absent one is generated, so the value exists nowhere else and can be discarded after the first sign-in |
 | `--api-token <token>` | `cloud-init` | `PSTACK_TOKEN`, written into the rendered file. Omitting it is preferred: `init` then mints one on the host and prints it once into the boot log, keeping it out of instance metadata |
