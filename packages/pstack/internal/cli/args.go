@@ -117,6 +117,12 @@ type Parsed struct {
 	From        string
 	Via         string
 	SleepSource bool
+	// Stack / App / Container / Shell are ssh's addressing: per-invocation like From and Via above,
+	// so no env default.
+	Stack     string
+	App       string
+	Container string
+	Shell     string
 	// JSON is `--json`: print the API's body instead of the terse lines (`route`).
 	JSON bool
 	// Typed records which value flags were spelled on the command line, for the commands that
@@ -239,6 +245,14 @@ func ParseArgs(argv []string, env func(string) (string, bool)) (*Parsed, *Exit) 
 			p.From = next(&i, p.From)
 		case "--via":
 			p.Via = next(&i, p.Via)
+		case "--stack":
+			p.Stack = next(&i, p.Stack)
+		case "--app":
+			p.App = next(&i, p.App)
+		case "--container":
+			p.Container = next(&i, p.Container)
+		case "--shell":
+			p.Shell = next(&i, p.Shell)
 		case "--sleep-source":
 			p.SleepSource = true
 		case "--resume":
@@ -372,7 +386,7 @@ func ParseArgs(argv []string, env func(string) (string, bool)) (*Parsed, *Exit) 
 var SpecCommands = []string{"up", "down", "verify", "status", "validate"}
 
 // Commands in usage order.
-var Commands = append(append([]string{}, SpecCommands...), "init", "serve", "build-image", "cloud-init", "dockerfile", "upgrade", "ui", "logging", "swarm", "pull", "push", "route", "forward", "migrate", "scaler", "healthcheck", "api", "completion")
+var Commands = append(append([]string{}, SpecCommands...), "init", "serve", "build-image", "cloud-init", "dockerfile", "upgrade", "ui", "logging", "swarm", "pull", "push", "route", "forward", "migrate", "ssh", "scaler", "healthcheck", "api", "completion")
 
 // IsCommand reports whether name is a known command.
 func IsCommand(name string) bool {
@@ -399,7 +413,7 @@ func Usage(version string) string {
 	return strings.Join([]string{
 		"pstack " + version + " — declarative lifecycle for ephemeral preview stacks",
 		"",
-		"Usage: pstack <up|down|verify|status|validate|cloud-init|dockerfile|build-image|init|upgrade|ui|logging|swarm|pull|push|route|forward|migrate|scaler|serve|api|completion> [flags]",
+		"Usage: pstack <up|down|verify|status|validate|cloud-init|dockerfile|build-image|init|upgrade|ui|logging|swarm|pull|push|route|forward|migrate|ssh|scaler|serve|api|completion> [flags]",
 		"",
 		"Any command's own flags: pstack <command> --help",
 		"",
@@ -494,6 +508,11 @@ func Usage(version string) string {
 		"            copy deployments and their state; newest wins, so a re-run catches up",
 		"            --sleep-source   sleep pass: no copy; sleep each source copy the target holds",
 		"            env: PSTACK_FROM_TOKEN · PSTACK_TO_TOKEN",
+		"",
+		"ssh:        pstack ssh <hostname> | --stack <deployment> --app <service>   a shell in that container",
+		"            [--container <name>] [--shell sh|bash|ash|zsh|fish]",
+		"            line mode: no prompt, no ^C, no curses. Exit: the shell's status.",
+		"            env: PSTACK_API_URL · PSTACK_TOKEN",
 		"",
 		"api:        pstack api <group> <command>     every HTTP route as a command, generated from",
 		"            packages/pstack/api/openapi.yaml. `pstack api --help` lists the groups.",

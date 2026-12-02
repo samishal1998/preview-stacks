@@ -319,6 +319,26 @@ asleep or down. Newest wins, so a re-run catches up. Exit 1 when any failed.
       PSTACK_TO_TOKEN    a token on the target`,
 		flags: []string{"--from", "--to", "--sleep-source", "--help"},
 	},
+	"ssh": {
+		summary: "a shell in a stack's container, through the API",
+		body: `pstack ssh <hostname>
+pstack ssh --stack <deployment> --app <service>
+
+A shell in that container, through the API. Not SSH: no keys, no port 22.
+Line mode: no prompt, no ^C forwarding, no curses. stderr arrives on stdout.
+End of input sends "exit": a program reading stdin gets that text, not an EOF.
+
+      --stack <id>         the deployment
+      --app <service>      the compose service
+      --container <name>   which one, when the service has several
+      --shell <name>       sh (default), bash, ash, zsh, fish
+
+      PSTACK_API_URL   the host (no default)
+      PSTACK_TOKEN     the host's token, or a personal one (developer)
+
+Exit: the shell's status; 1 when the session failed.`,
+		flags: []string{"--stack", "--app", "--container", "--shell", "--help"},
+	},
 	"api": {
 		summary: "every HTTP route as a command, generated from the OpenAPI document",
 		body: `pstack api <group> <command> [flags]

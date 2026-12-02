@@ -25,7 +25,7 @@
   { "ts": "src/registries.ts", "go": "internal/registries", "group": "routing", "tests": ["test/api-routing-and-registries.test.ts"] },
   { "ts": "src/webhooks.ts", "go": "internal/webhooks", "group": "notifiers", "tests": ["test/api-webhooks-registration.test.ts", "test/api-webhooks-delivery.test.ts"] },
   { "ts": "src/notify.ts", "go": "internal/notify", "group": "notifiers", "tests": ["test/api-webhooks-delivery.test.ts"] },
-  { "ts": "src/terminal.ts", "go": "internal/terminal", "group": "terminal", "tests": ["test/api-terminal-and-readiness.test.ts"] },
+  { "ts": "src/terminal.ts", "go": "internal/terminal", "group": "terminal", "tests": ["test/api-terminal-and-readiness.test.ts", "test/cli-ssh.test.ts"] },
   { "ts": "src/api.ts", "go": "internal/api", "group": "api", "tests": ["test/harness.test.ts", "test/api-auth.test.ts"] },
   { "ts": "src/cli.ts", "go": "internal/cli + cmd/pstack", "group": "cli", "tests": ["test/cli-surface.test.ts", "test/cli-goldens.test.ts"] },
   { "ts": "src/init.ts", "go": "internal/initctl", "group": "cli", "tests": ["test/cli-goldens.test.ts"] },

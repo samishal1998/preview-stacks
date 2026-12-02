@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/samishal1998/preview-stacks/packages/pstack/internal/terminal"
 )
 
 // Shells is what `completion` accepts, in the order the usage lists them.
@@ -56,6 +58,7 @@ var enumFlags = map[string][]string{
 	"--previews-on":  {"workers", "any"},
 	"--distro":       {"ubuntu", "debian", "fedora", "suse", "arch", "alpine"},
 	"--format":       {"command", "script", "cloud-config", "token"},
+	"--shell":        terminal.Shells,
 }
 
 // zshQuote wraps a value in single quotes, ending and reopening them around any it contains —
