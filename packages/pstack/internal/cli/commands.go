@@ -325,8 +325,8 @@ asleep or down. Newest wins, so a re-run catches up. Exit 1 when any failed.
 pstack ssh --stack <deployment> --app <service>
 
 A shell in that container, through the API. Not SSH: no keys, no port 22.
-Line mode: no prompt, no ^C forwarding, no curses. stderr arrives on stdout.
-End of input sends "exit": a program reading stdin gets that text, not an EOF.
+On a terminal: a pty. Piped: line mode, stderr arrives on stdout.
+End of input closes the shell's stdin.
 
       --stack <id>         the deployment
       --app <service>      the compose service

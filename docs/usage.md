@@ -1870,15 +1870,19 @@ $ echo 'bin/rails db:migrate:status' | pstack ssh --stack pr-123 --app api --she
 | `--container <name>` | which container, when the service has several |
 | `--shell <name>` | `sh` (default), `bash`, `ash`, `zsh`, `fish` |
 
-**Line mode.** The container has no TTY: no prompt, no `^C` forwarding (`^C` ends the session and
-the server kills the shell), no curses, no readline. The shell's stdout and stderr both arrive on
-stdout; `[pstack]` notices go to stderr. Output is held while stdout is not being read (a pager),
-up to 256 MiB; past that the session ends ten seconds later with `connection lost`.
+**On a terminal: a pty.** A prompt, `^C`, job control, curses (`top`, `vim`), and the window size,
+which follows a resize. Your terminal is raw for the session and restored when it ends, on a signal
+too. There is no escape sequence: if the server stops answering, `kill` the client from another
+terminal.
 
-**End of input sends `exit`.** The protocol has no half-close, so `^D` or the end of a pipe becomes
-a line reading `exit`. At a shell prompt that ends the session with the last command's status. A
-program that is reading stdin at that moment (`cat > file`, `psql`) receives that line as data and
-no EOF.
+**Piped: line mode.** No TTY in the container: no prompt, no curses, and `^C` ends the session (the
+server kills the shell). The shell's stdout and stderr both arrive on stdout; `[pstack]` notices go
+to stderr. End of input closes the shell's stdin: a program reading it there (`cat > file`, `psql`)
+sees an EOF, and the session ends with the shell's status. Output is held while stdout is not being
+read (a pager), up to 256 MiB; past that the session ends ten seconds later with `connection lost`.
+
+**Against a server older than this release:** line mode on a terminal too (its `no TTY` banner says
+so), and end of input is a line reading `exit`, which a program reading stdin receives as data.
 
 **Exit** is the shell's status. 1 when the session failed: no route serves the host, the container
 is not running, a task on another swarm node (the server's sentence is printed as it came), a lost
@@ -4059,7 +4063,7 @@ pstack <up|down|verify|status|validate|init|serve|swarm|…> [flags]
 | `push config` | apply such a file onto the host at `PSTACK_API_URL`. **Creates, never overwrites**; names every registry and notifier URL it would trust and asks first (`-y` to skip the question and the list). Not transactional — a failure leaves what it already wrote. | 0 · 1 · 3 |
 | `forward [set <url>\|off]` | where the host at `PSTACK_API_URL` [forwards](#7f-move-stacks-to-another-host-0460) its deploys and unserved visitors. `set` checks the target first and needs `PSTACK_FORWARD_TOKEN`; `set` and `off` need an admin. | 0 · 1 · 3 |
 | `migrate` | copy deployments from `--from` to `--to` and match each one's state there; `--sleep-source` is a sleep pass: no copy, sleeps the source copies the target holds. Never `down`. **Exit 1 when any failed**; a re-run catches up. | 0 · 1 · 3 |
-| `ssh <hostname>` · `ssh --stack <id> --app <service>` | a [shell in that container](#pstack-ssh) through the API. Line mode, no TTY. Not SSH. | the shell's · 1 · 3 |
+| `ssh <hostname>` · `ssh --stack <id> --app <service>` | a [shell in that container](#pstack-ssh) through the API. A pty on a terminal, line mode when piped. Not SSH. | the shell's · 1 · 3 |
 | `scaler` | the [worker scaler](#7g-worker-scaler-0460) daemon, run by the control stack's `scaler` container (`init --scaler on`). Configured by environment only. Runs until SIGTERM, finishing a running Tofu command first. **Exit 1** when another `pstack scaler` holds the state directory or OpenTofu cannot be installed; 3 without `PSTACK_TOKEN`. | 0 · 1 · 3 |
 
 `init`, `serve`, `swarm`, `route`, `pull`/`push`, `forward`, `migrate`, `ssh` and `scaler` are **spec-free**: they act on the host and on the registry, so none of

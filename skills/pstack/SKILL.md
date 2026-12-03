@@ -124,8 +124,8 @@ answers as `<surface>-checkout` too, with no redeploy. A held route is refused w
 `pstack route ls|unassign|rm` do the rest (the API is `/api/custom-routes`).
 
 **A shell in a container:** `pstack ssh <hostname>` or `pstack ssh --stack <id> --app <service>`.
-Not SSH; line mode with no TTY. Pipe commands in: `echo 'env' | pstack ssh …` exits with the
-shell's status.
+Not SSH. On a terminal it is a pty; piped it is line mode: `echo 'env' | pstack ssh …` exits with
+the shell's status, and end of input is an EOF for whatever is reading it.
 
 **Flatten per-PR hostnames with dashes.** A certificate wildcard matches exactly **one** label:
 `backend-pr-1.<domain>` is covered by `*.<domain>`; `backend.pr-1.<domain>` is **not**.

@@ -70,10 +70,11 @@ Dockerfile, .goreleaser.yaml, install.sh, publish.config.ts (the three npm packa
 .superpowers/          build ledgers; ignored only via .git/info/exclude, so a fresh clone has none.
 ```
 
-The root `go.mod` (`module github.com/samishal1998/preview-stacks`, go 1.23.5) has five direct
+The root `go.mod` (`module github.com/samishal1998/preview-stacks`, go 1.23.5) has six direct
 requires, each justified: `modernc.org/sqlite` (pure Go, so `CGO_ENABLED=0` is a static binary),
 `github.com/goccy/go-yaml` (a PARSER only — `internal/yamlx` resolves scalars itself),
-`golang.org/x/crypto` (argon2), and — for `pstack api` only — `github.com/samishal1998/openapi-commands`
+`golang.org/x/crypto` (argon2), `golang.org/x/sys` (the terminal's pty: `internal/terminal/pty_linux.go`,
+already in the build through sqlite), and — for `pstack api` only — `github.com/samishal1998/openapi-commands`
 with `cobra`. `github.com/coder/websocket` is imported by `internal/api/ws.go` but listed
 `// indirect` (go.mod is not tidy); `pflag` arrives with cobra.
 
@@ -130,7 +131,7 @@ One package per responsibility (44 of them), named as the reference's files were
 | `inspect` | What is actually running + what Traefik was told. Answers "why does the hostname 404". Discovers the control stack's `loki` (`LokiPushURL`) and `grafana` (`GrafanaOnChecked`; `ok=false` when docker did not answer) containers. Never returns a raw `docker inspect` (it contains the container's whole environment). |
 | `readiness` | Post-deploy watch: containers → ready / failed / timedout. Observational only; it starts and repairs nothing. |
 | `redact` | Redaction for anything a human is shown. |
-| `terminal` | The container shell, and its CLI client (`client.go`, what `pstack ssh` runs). **The most dangerous route in the codebase** — read its header before touching it. |
+| `terminal` | The container shell, and its CLI client (`client.go` and `tty.go`, what `pstack ssh` runs). Two modes chosen by WebSocket subprotocol: line (`docker exec -i`, pipes) and pty (`docker exec -it` on a pty from `pty_linux.go`). **The most dangerous route in the codebase** — read its header before touching it. |
 | `spec/subdomains.go`, `autolabel`, `routing` | Traefik wiring: wildcard routing, generated labels, dynamic-config files. `autolabel` also injects the Loki `logging:` block (`InjectLogging`, inside `MaterializeCompose`) and refuses a preview naming a control hostname. |
 
 **Persistence and delivery:**
@@ -152,7 +153,7 @@ Foundations under `internal/` with no product logic: `omap` (the ordered map eve
 against `packages/conformance/golden/facts` — what the reference runtime measurably did.
 
 Every package has a `_test.go` beside it (~580 Go test functions). The black-box suite is
-`packages/conformance` (354 tests in 34 files: every route group, 106 CLI transcripts, a complete
+`packages/conformance` (359 tests in 34 files: every route group, 106 CLI transcripts, a complete
 host fixture). `packages/client/test/client.test.ts` drives the client against the spawned binary —
 that is the anti-drift check for the SDK.
 
@@ -396,7 +397,7 @@ Anything reading docker needs a fake `docker` first on `PATH`: `SWARM_SHIM`, `LO
 
 Linting is `go vet` (`gofmt` is not enforced in CI), plus CI's `shellcheck install.sh` and its
 `generated` job (`go generate` + `git diff --exit-code` on `internal/apicli`). `bun run check` is
-the gate. No runtime dependencies in `packages/client`, only the five direct requires in `go.mod`.
+the gate. No runtime dependencies in `packages/client`, only the six direct requires in `go.mod`.
 
 ## Testing expectations
 
@@ -507,7 +508,9 @@ packages byte-compatible with it, and they stay after the port because the contr
     never `go fn(e)`.
 15. Streams: pumps read to EOF → `wg.Wait()` → `cmd.Wait()` → the terminal frame. Never `Wait`
     while a pump is still reading. `exec.Command("bash", "-c", cmd)` with `cmd.Cancel` sending
-    SIGTERM (a hook may trap it) and `WaitDelay` abandoning it 10 s later; no `Setpgid`.
+    SIGTERM (a hook may trap it) and `WaitDelay` abandoning it 10 s later; no `Setpgid`. The one
+    exception is the pty terminal (`api/ws.go`): `Setsid` + `Setctty`, or no resize and no hangup
+    reaches the shell.
 16. SQLite: one pooled connection. Inside `Store.Tx` use only the `*sql.Tx`; read `Rows` fully and
     close them before the next statement; a nested `db.*` call is a permanent self-deadlock.
 17. **Every `Test…`/`t.Run` carries a `// negative control:` line naming the mutation that fails

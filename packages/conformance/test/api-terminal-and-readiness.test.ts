@@ -36,7 +36,11 @@ describe('container terminal', () => {
           '[{"Id":"c0ffee123456","Name":"/probe-app-1","Config":{"Image":"nginx","Labels":{"com.docker.compose.service":"app","com.docker.compose.project":"probe"}},"State":{"Status":"running"},"NetworkSettings":{"Networks":{"preview-ingress":{"IPAddress":"172.20.0.5"}},"Ports":{}}}]',
         ),
         '  "exec -i "*) exec sh ;;',
+        // Pty mode: the same local `sh`, now on the pty the server opened, so isatty, the window
+        // size and ^C are the kernel's answers and not a fake's.
+        '  "exec -it "*) exec sh ;;',
       ].join('\n'),
+      { record: true },
     );
 
   const bootTerm = async () => {
@@ -158,6 +162,161 @@ describe('container terminal', () => {
       docker.remove();
     }
   });
+
+  type Frame = { binary: boolean; text: string };
+  /** Open the terminal and collect its frames. `protocols` is the subprotocol offer; none is what the UIs send. */
+  const openTerm = async (s: Booted, query = '', protocols?: string[]) => {
+    const frames: Frame[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/api/deployments/d/terminal?container=probe-app-1${query}`, {
+      headers: { authorization: `Bearer ${s.token}` },
+      ...(protocols ? { protocols } : {}),
+    } as unknown as string[]);
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = (e) =>
+      frames.push(
+        typeof e.data === 'string'
+          ? { binary: false, text: e.data }
+          : { binary: true, text: new TextDecoder().decode(e.data as ArrayBuffer) },
+      );
+    await new Promise<void>((r) => {
+      ws.onopen = () => r();
+      ws.onerror = () => r();
+    });
+    /** The container's bytes only: BINARY frames. */
+    const out = () => frames.filter((f) => f.binary).map((f) => f.text).join('');
+    const all = () => frames.map((f) => f.text).join('');
+    const until = async (m: () => boolean, ms = 10_000) => {
+      const end = Date.now() + ms;
+      while (!m() && Date.now() < end) await Bun.sleep(20);
+    };
+    return { ws, frames, out, all, until, key: (t: string) => ws.send(new TextEncoder().encode(t)) };
+  };
+  const execCalls = (docker: Shim) => docker.calls().filter((c) => c.startsWith('exec '));
+
+  test('an empty binary frame is end of input: the shell reads EOF, and its output and status still arrive', async () => {
+    // negative control: drop the empty-BINARY branch in runTerminal's reader — `cat` never reads
+    // EOF, "shell exited" never comes, and the last two assertions fail.
+    const { s, docker } = await bootTerm();
+    try {
+      await putSpec(s);
+      const t = await openTerm(s, '', ['pstack.line']);
+      // The offer is acknowledged: this is how a client knows the empty frame will be honoured.
+      expect(t.ws.protocol).toBe('pstack.line');
+      t.ws.send('echo READY; cat; exit 4\r');
+      await t.until(() => t.out().includes('READY'));
+      t.ws.send('a\nb\n');
+      t.ws.send(new Uint8Array(0));
+      await t.until(() => t.all().includes('exited'));
+      expect(t.out()).toBe('READY\na\nb\n'); // cat's copy, and no word "exit" typed after it
+      expect(t.all()).toContain('shell exited (4)');
+      expect(execCalls(docker)).toEqual(['exec -i c0ffee123456 sh']);
+    } finally {
+      await s.stop();
+      docker.remove();
+    }
+  }, 30_000);
+
+  test('no offer is line mode, whatever the query says', async () => {
+    // negative control: take the mode from `?tty=1` instead of the answered subprotocol — the three
+    // UIs send text frames and expect CR → NL; the argv becomes `exec -it` and the output is echoed.
+    const { s, docker } = await bootTerm();
+    try {
+      await putSpec(s);
+      const t = await openTerm(s, '&tty=1&cols=100&rows=30');
+      expect(t.ws.protocol).toBe('');
+      t.ws.send('test -t 0 || echo NOT-A-$((40+2)); exit 0\r');
+      await t.until(() => t.all().includes('exited'));
+      expect(t.frames[0]).toEqual({ binary: false, text: '[pstack] sh in probe-app-1 — no TTY: no prompt, no job control, no curses UIs.\r\n' });
+      expect(t.out()).toBe('NOT-A-42\n');
+      expect(execCalls(docker)).toEqual(['exec -i c0ffee123456 sh']);
+    } finally {
+      await s.stop();
+      docker.remove();
+    }
+  }, 30_000);
+
+  test.skipIf(process.platform !== 'linux')('a pty when offered: prompt, size, resize, ^C, and control frames that are never typed', async () => {
+    // negative control: skip terminal.Resize in the reader — `stty size` never prints "43 132".
+    // Treat a TEXT frame as stdin in pty mode — TYPED-42 appears. Drop Setsid/Setctty — no resize
+    // and no ^C.
+    const { s, docker } = await bootTerm();
+    try {
+      await putSpec(s);
+      const t = await openTerm(s, '&cols=100&rows=30', ['pstack.tty', 'pstack.line']);
+      expect(t.ws.protocol).toBe('pstack.tty');
+      // A prompt before any input: the shell knows it is on a terminal.
+      await t.until(() => /[$#] $/.test(t.out()));
+      expect(t.out()).toMatch(/[$#] $/);
+      expect(t.frames[0]).toEqual({ binary: false, text: '[pstack] sh in probe-app-1.\r\n' });
+
+      // The pty echoes what is typed, so every marker below is one the typed text does not contain.
+      t.key('test -t 0 && stty size\r');
+      await t.until(() => t.out().includes('30 100'));
+      expect(t.out()).toContain('30 100');
+
+      t.ws.send('{"type":"resize","cols":132,"rows":43}');
+      t.key('stty size\r');
+      await t.until(() => t.out().includes('43 132'));
+      expect(t.out()).toContain('43 132');
+
+      // The same JSON as a BINARY frame is keystrokes, not control: nothing resizes.
+      t.key('{"type":"resize","cols":50,"rows":10}\r');
+      // …and a TEXT frame that is not a resize is dropped, never typed.
+      t.ws.send('echo TYPED-$((40+2))\r');
+      t.key('stty size; echo AFTER-$((40+2))\r');
+      await t.until(() => t.out().includes('AFTER-42'));
+      expect(t.out()).toContain('AFTER-42');
+      expect(t.out()).not.toContain('10 50');
+      expect(t.out().split('43 132').length).toBe(3);
+      expect(t.out()).not.toContain('TYPED');
+
+      t.key('echo GO-$((1+1)); sleep 100\r');
+      await t.until(() => t.out().includes('GO-2'));
+      t.key('\x03');
+      t.key('echo INT-$((1+1))\r');
+      await t.until(() => t.out().includes('INT-2'));
+      expect(t.out()).toContain('INT-2');
+
+      t.key('exit 7\r');
+      await t.until(() => t.all().includes('exited'));
+      expect(t.all()).toContain('shell exited (7)');
+      const { sessions } = (await (await fetch(`${s.base}/api/terminal-sessions`, { headers: s.H })).json()) as {
+        sessions: Array<{ id: number; endedAt: number | null }>;
+      };
+      expect(sessions[0]!.endedAt).not.toBeNull();
+      expect(execCalls(docker)).toEqual([`exec -it -e PSTACK_TERMINAL=${sessions[0]!.id} c0ffee123456 sh`]);
+    } finally {
+      await s.stop();
+      docker.remove();
+    }
+  }, 60_000);
+
+  test.skipIf(process.platform !== 'linux')('a dropped pty session is killed, reaped in the container, and audited', async () => {
+    // negative control: drop the reap on runTerminal's ctx.Done path — no `exec … sh -c` call.
+    const { s, docker } = await bootTerm();
+    try {
+      await putSpec(s);
+      const t = await openTerm(s, '', ['pstack.tty', 'pstack.line']);
+      await t.until(() => /[$#] $/.test(t.out()));
+      t.key('echo GO-$((1+1)); sleep 300\r');
+      await t.until(() => t.out().includes('GO-2'));
+      t.ws.close();
+      const reaped = () => execCalls(docker).find((c) => c.startsWith('exec c0ffee123456 sh -c '));
+      for (let i = 0; i < 500 && !reaped(); i++) await Bun.sleep(20);
+      const { sessions } = (await (await fetch(`${s.base}/api/terminal-sessions`, { headers: s.H })).json()) as {
+        sessions: Array<{ id: number; endedAt: number | null }>;
+      };
+      expect(reaped()).toMatch(new RegExp(`PSTACK_TERMINAL=\\$1.* sh ${sessions[0]!.id}$`));
+      for (let i = 0; i < 250 && sessions[0]!.endedAt === null; i++) {
+        await Bun.sleep(20);
+        sessions[0] = ((await (await fetch(`${s.base}/api/terminal-sessions`, { headers: s.H })).json()) as { sessions: typeof sessions }).sessions[0]!;
+      }
+      expect(sessions[0]!.endedAt).not.toBeNull();
+    } finally {
+      await s.stop();
+      docker.remove();
+    }
+  }, 30_000);
 });
 
 describe('readiness: did the stack actually come up', () => {

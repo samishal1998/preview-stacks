@@ -10,11 +10,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -226,11 +229,11 @@ func deploymentOf(get Getter, host string) (dep, routed string, err error) {
 // travels nowhere else — the close frame carries none.
 var exitNotice = regexp.MustCompile(`\[pstack\] shell exited \((-?\d+)\)\.`)
 
-// eofInput is what local end-of-input becomes.
-// ponytail: the protocol has no half-close, and closing the socket kills the shell and loses its
-// output and status — so EOF is spelled as the shell's own `exit`. Ceiling: a program that is
-// reading stdin (cat > file, psql) receives this text instead of an EOF. Upgrade path: the server
-// closes the shell's stdin on an empty frame (three lines in ws.go) and this sends one.
+// eofInput is what local end-of-input becomes against a server that answers no subprotocol.
+// ponytail: such a server (older than the empty-frame EOF) has no half-close, and closing the socket
+// kills the shell and loses its output and status — so EOF is spelled as the shell's own `exit`.
+// Ceiling: a program that is reading stdin (cat > file, psql) receives this text instead of an EOF.
+// Upgrade path: upgrade the server; one that answers a subprotocol gets an empty BINARY frame.
 var eofInput = []byte("\nexit\n")
 
 // maxPending is how much output Attach holds for a stdout that is not being read.
@@ -240,10 +243,26 @@ const maxPending = 256 << 20
 
 // Attach dials the terminal route and pumps: in → socket, BINARY frames → out, TEXT frames → errOut.
 // It returns the remote shell's exit status, or 1 and why the session failed.
+//
+// When in is a terminal it asks for a pty, and only when the server's answer says it has one does
+// the local terminal go raw (an older server ignores the offer and says so by answering nothing).
+// Raw mode is undone on every way out: return, SIGINT/SIGTERM/SIGHUP, a stdout that was closed
+// (SIGPIPE), a panic in any goroutine here.
+// ponytail: no local escape sequence in raw mode, so a server that stops answering needs a `kill`
+// from another terminal (SIGTERM restores). Upgrade path: ssh's `~.`.
 func Attach(ctx context.Context, base, token, userAgent, deployment, container, shell string, in io.Reader, out, errOut io.Writer) (int, error) {
 	u := base + "/api/deployments/" + url.PathEscape(deployment) + "/terminal?container=" + url.QueryEscape(container)
 	if shell != "" {
 		u += "&shell=" + url.QueryEscape(shell)
+	}
+	offer := []string{ProtoLine}
+	f, _ := in.(*os.File)
+	saved, onTTY := ttyState(f)
+	if onTTY {
+		offer = []string{ProtoTTY, ProtoLine}
+		if cols, rows, ok := sizeOf(f); ok {
+			u += "&cols=" + strconv.Itoa(int(cols)) + "&rows=" + strconv.Itoa(int(rows))
+		}
 	}
 	// No Origin header: a bearer upgrade passes the cross-origin rule without one (api/crosssite.go).
 	// A redirect is a failure, never a hop — following one would resend the token.
@@ -252,7 +271,8 @@ func Attach(ctx context.Context, base, token, userAgent, deployment, container, 
 			Timeout:       30 * time.Second, // the handshake only
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + token}, "User-Agent": {userAgent}},
+		HTTPHeader:   http.Header{"Authorization": {"Bearer " + token}, "User-Agent": {userAgent}},
+		Subprotocols: offer,
 	})
 	if err != nil {
 		if resp == nil {
@@ -273,15 +293,48 @@ func Attach(ctx context.Context, base, token, userAgent, deployment, container, 
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(16 << 20) // the server's own limit; the library's default is one pump buffer
+	// The answer is the mode (terminal.go): "" is a server older than the subprotocols.
+	proto := conn.Subprotocol()
+	// A panic in a goroutine below ends the session instead of the process, so the defers run.
+	guard := func() {
+		if recover() != nil {
+			_ = conn.CloseNow()
+		}
+	}
+	interrupted, restore := func() bool { return false }, func() {}
+	if proto == ProtoTTY {
+		// The handlers first: once the terminal is raw, no signal may find the default action.
+		parent := ctx
+		var stop context.CancelFunc
+		// SIGPIPE too: `pstack ssh host | head` writes to a stdout nobody reads, and unhandled that
+		// write kills the process with the terminal still raw.
+		ctx, stop = signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+		defer stop()
+		interrupted = func() bool { return ctx.Err() != nil && parent.Err() == nil }
+		restore = rawMode(f, saved)
+		defer restore()
+		winch := make(chan os.Signal, 1)
+		signal.Notify(winch, syscall.SIGWINCH)
+		defer signal.Stop(winch)
+		go func() {
+			defer guard()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-winch:
+					if cols, rows, ok := sizeOf(f); ok {
+						_ = conn.Write(ctx, websocket.MessageText, ResizeFrame(cols, rows))
+					}
+				}
+			}
+		}()
+	}
 
 	// The stdin pump, owned by this call: it ends on local EOF or when the socket does. Nothing
 	// waits for it — a read from a terminal cannot be interrupted, and the process is about to exit.
 	go func() {
-		defer func() {
-			if recover() != nil {
-				_ = conn.CloseNow()
-			}
-		}()
+		defer guard()
 		buf := make([]byte, 32<<10)
 		for {
 			n, rerr := in.Read(buf)
@@ -289,7 +342,11 @@ func Attach(ctx context.Context, base, token, userAgent, deployment, container, 
 				return
 			}
 			if rerr != nil {
-				_ = conn.Write(ctx, websocket.MessageBinary, eofInput)
+				eof := eofInput
+				if proto != "" {
+					eof = nil // an empty BINARY frame: the server closes the shell's stdin
+				}
+				_ = conn.Write(ctx, websocket.MessageBinary, eof)
 				return
 			}
 		}
@@ -323,7 +380,10 @@ func Attach(ctx context.Context, base, token, userAgent, deployment, container, 
 			f := queue[0]
 			queue = queue[1:]
 			mu.Unlock()
-			_, _ = f.w.Write(f.b)
+			func() {
+				defer guard()
+				_, _ = f.w.Write(f.b)
+			}()
 			mu.Lock()
 			pending -= len(f.b)
 			wake.Broadcast()
@@ -336,6 +396,7 @@ func Attach(ctx context.Context, base, token, userAgent, deployment, container, 
 		mu.Unlock()
 		<-drained
 	}()
+	defer restore() // again, so it runs before the drain: a stalled stdout must not keep the terminal raw
 	emit := func(w io.Writer, b []byte) {
 		mu.Lock()
 		for pending > maxPending {
@@ -360,6 +421,8 @@ func Attach(ctx context.Context, base, token, userAgent, deployment, container, 
 				return 1, errors.New("the shell did not start")
 			case websocket.CloseStatus(err) == websocket.StatusGoingAway:
 				return 1, errors.New("server stopping")
+			case interrupted():
+				return 1, errors.New("interrupted")
 			}
 			return 1, errors.New("connection lost: " + err.Error())
 		}

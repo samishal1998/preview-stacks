@@ -70,9 +70,9 @@ type Options struct {
 	// RegistryDir is the DOCKER_CONFIG directory holding private-registry credentials. Default:
 	// $DOCKER_CONFIG, else /docker-config.
 	RegistryDir string
-	// TerminalArgv opens a container shell. Default: docker exec -i <id> <shell>. Injectable for
-	// the same reason Runner is: the machine this is developed on has no Docker.
-	TerminalArgv func(containerID, shell string) []string
+	// TerminalArgv opens a container shell. Default: terminal.ExecArgv — docker exec -i <id> <shell>,
+	// or -it with the session's marker when tty is not "". Injectable for the same reason Runner is.
+	TerminalArgv func(containerID, shell, tty string) []string
 	// SignalsTickMs is how often to compare the swarm with the last comparison and emit the
 	// difference. ZERO IS OFF, and off is the zero value on purpose: `serve` is the only caller
 	// that turns it on.
