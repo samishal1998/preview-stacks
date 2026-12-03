@@ -190,6 +190,13 @@ type seen struct {
 	mu     sync.Mutex
 	req    *http.Request
 	frames []string
+	kinds  []websocket.MessageType // one per frame: an empty BINARY frame is invisible in input()
+}
+
+func (s *seen) got() ([]websocket.MessageType, []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]websocket.MessageType(nil), s.kinds...), append([]string(nil), s.frames...)
 }
 
 func (s *seen) input() string {
@@ -200,12 +207,19 @@ func (s *seen) input() string {
 
 func termServer(t *testing.T, script func(ctx context.Context, c *websocket.Conn, read func() bool)) (string, *seen) {
 	t.Helper()
+	return termServerAs(t, nil, script)
+}
+
+// termServerAs answers the upgrade with the first of protos the client offered; nil is a server
+// older than the subprotocols.
+func termServerAs(t *testing.T, protos []string, script func(ctx context.Context, c *websocket.Conn, read func() bool)) (string, *seen) {
+	t.Helper()
 	s := &seen{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.req = r.Clone(context.Background())
 		s.mu.Unlock()
-		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, Subprotocols: protos})
 		if err != nil {
 			return
 		}
@@ -213,12 +227,13 @@ func termServer(t *testing.T, script func(ctx context.Context, c *websocket.Conn
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		script(ctx, c, func() bool {
-			_, b, err := c.Read(ctx)
+			k, b, err := c.Read(ctx)
 			if err != nil {
 				return false
 			}
 			s.mu.Lock()
 			s.frames = append(s.frames, string(b))
+			s.kinds = append(s.kinds, k)
 			s.mu.Unlock()
 			return true
 		})
@@ -274,9 +289,68 @@ func TestAttachSpeaksTheRoute(t *testing.T) {
 	if r.URL.EscapedPath() != "/api/deployments/pr%201/terminal" || r.URL.Query().Get("container") != "probe-app-1" || r.URL.Query().Get("shell") != "bash" {
 		t.Errorf("asked %s", r.URL.String())
 	}
-	// stdin is forwarded as typed; local EOF becomes the shell's own exit, because the protocol has
-	// no half-close.
+	// stdin is forwarded as typed; against a server that answers no subprotocol, as this one, local
+	// EOF becomes the shell's own exit.
 	if got := s.input(); got != "echo café\n\nexit\n" {
+		t.Errorf("the shell was sent %q", got)
+	}
+}
+
+// lastFrame is the newest client frame the fake server read.
+func (s *seen) lastFrame() (websocket.MessageType, string) {
+	k, f := s.got()
+	if len(f) == 0 {
+		return 0, ""
+	}
+	return k[len(k)-1], f[len(f)-1]
+}
+
+func TestAttachEOFIsAnEmptyFrameWhenAcknowledged(t *testing.T) {
+	// negative control: always send eofInput → the server reads "\nexit\n" where the empty frame
+	// should be, and the word reaches whatever the shell was running.
+	var s *seen
+	base, s := termServerAs(t, []string{ProtoTTY, ProtoLine}, func(ctx context.Context, c *websocket.Conn, read func() bool) {
+		for read() {
+			if k, f := s.lastFrame(); k == websocket.MessageBinary && f == "" {
+				break
+			}
+		}
+		_ = c.Write(ctx, websocket.MessageText, exitFrame("4"))
+		_ = c.Close(websocket.StatusNormalClosure, "shell exited")
+	})
+	code, err, _, _ := attach(t, base, "cat\n")
+	if err != nil || code != 4 {
+		t.Fatalf("code %d, err %v", code, err)
+	}
+	if got := s.input(); got != "cat\n" {
+		t.Errorf("the shell was sent %q, want the stdin bytes and nothing else", got)
+	}
+	if k, f := s.lastFrame(); k != websocket.MessageBinary || f != "" {
+		t.Errorf("the last frame is %v %q, want an empty BINARY one", k, f)
+	}
+	// A stdin that is no terminal never asks for a pty.
+	if got := s.req.Header.Get("Sec-WebSocket-Protocol"); got != ProtoLine {
+		t.Errorf("offered %q, want %q", got, ProtoLine)
+	}
+}
+
+func TestAttachEOFIsExitForAnOlderServer(t *testing.T) {
+	// negative control: always send the empty frame → an older server writes nothing to the shell,
+	// which never ends; here the server reads an empty frame where "\nexit\n" should be.
+	var s *seen
+	base, s := termServer(t, func(ctx context.Context, c *websocket.Conn, read func() bool) {
+		for !strings.Contains(s.input(), "exit") && read() {
+			if _, f := s.lastFrame(); f == "" {
+				break
+			}
+		}
+		_ = c.Write(ctx, websocket.MessageText, exitFrame("0"))
+		_ = c.Close(websocket.StatusNormalClosure, "shell exited")
+	})
+	if code, err, _, _ := attach(t, base, "ls\n"); err != nil || code != 0 {
+		t.Fatalf("code %d, err %v", code, err)
+	}
+	if got := s.input(); got != "ls\n\nexit\n" {
 		t.Errorf("the shell was sent %q", got)
 	}
 }

@@ -150,7 +150,7 @@ func TestSSHHelpNamesEveryFlagItParses(t *testing.T) {
 			t.Errorf("%s: in the page %v, offered %v, in the manual %v", f, strings.Contains(page, f), strings.Contains(offered, f), strings.Contains(Usage("x"), f))
 		}
 	}
-	if !strings.Contains(page, "no prompt") || !strings.Contains(page, "Not SSH") {
-		t.Errorf("the page must state the ceiling:\n%s", page)
+	if !strings.Contains(page, "a pty") || !strings.Contains(page, "line mode") || !strings.Contains(page, "Not SSH") {
+		t.Errorf("the page must state both modes and what this is not:\n%s", page)
 	}
 }

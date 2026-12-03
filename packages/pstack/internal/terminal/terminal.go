@@ -8,15 +8,27 @@
 // THAT list; anything not in it is a 404. Quoting is not the defence — ExecArgv is an argv, there
 // is no shell to quote for.
 //
-// ── NO PTY, DELIBERATELY ─────────────────────────────────────────────────────────────────────────
+// ── TWO MODES, CHOSEN IN THE HANDSHAKE ───────────────────────────────────────────────────────────
 //
-// `docker exec -i` covers what an operator opens a terminal for: ls, cat, env, psql, a migration.
-// No job control, no curses UIs, no readline, no ^C, no prompt. The UI says so out loud.
+// A client offers WebSocket subprotocols; the answer is the mode, known before the first frame and
+// out of the container's reach.
 //
-// ponytail: no pty. Upgrade path is `script -qec` (or a pty binding) VERIFIED ON A REAL HOST.
+//	offer                     answer        mode
+//	(none: the three UIs)     (none)        line: `docker exec -i`, pipes, no pty
+//	pstack.line               pstack.line   line
+//	pstack.tty, pstack.line   pstack.tty    a pty: `docker exec -it` on a pty this process opened
+//	                          pstack.line   …or line, when no pty could be opened (pty_other.go)
+//
+// Line mode: every client frame is stdin through CrToNl; an empty BINARY frame closes the shell's
+// stdin. Pty mode: BINARY is stdin verbatim, TEXT is control (ResizeFrame) and is never typed.
+// Server frames are the same in both: TEXT is pstack speaking, BINARY is the container.
+//
+// ponytail: the UIs offer nothing and stay in line mode. Upgrade path: offer pstack.tty and send
+// keys as BINARY.
 package terminal
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/samishal1998/preview-stacks/packages/pstack/internal/auth"
@@ -41,10 +53,49 @@ func IsShell(v any) bool {
 	return false
 }
 
+// The subprotocols a client offers and the server answers with.
+const ProtoTTY, ProtoLine = "pstack.tty", "pstack.line"
+
 // ExecArgv is the command that opens the shell — an argv ARRAY, exec'd directly with no shell in
-// between, so a container id cannot be re-split or expanded no matter what it holds.
-func ExecArgv(containerID, shell string) []string {
-	return []string{"docker", "exec", "-i", containerID, shell}
+// between, so a container id cannot be re-split or expanded no matter what it holds. tty is "" for
+// line mode; otherwise the session's marker, set in the shell's environment so ReapArgv finds it.
+func ExecArgv(containerID, shell, tty string) []string {
+	if tty == "" {
+		return []string{"docker", "exec", "-i", containerID, shell}
+	}
+	return []string{"docker", "exec", "-it", "-e", "PSTACK_TERMINAL=" + tty, containerID, shell}
+}
+
+// ReapArgv hangs up what a dropped pty session left in the container: killing `docker exec -it`
+// leaves its shell running there (`-i` does not: its stdin closes).
+// ponytail: best-effort, needs sh, tr, grep and /proc in the image; without them the shell stays
+// until the container stops. Upgrade path: the Engine API's exec inspect gives the pid.
+func ReapArgv(containerID, marker string) []string {
+	return []string{"docker", "exec", containerID, "sh", "-c",
+		`for p in /proc/[0-9]*; do tr '\0' '\n' <$p/environ 2>/dev/null | grep -qx "PSTACK_TERMINAL=$1" && kill -HUP "${p#/proc/}"; done; true`,
+		"sh", marker}
+}
+
+// resize is the one control message, client to server, a TEXT frame in pty mode.
+type resize struct {
+	Type string `json:"type"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
+}
+
+// ResizeFrame is the TEXT frame that tells the server the client's window changed.
+func ResizeFrame(cols, rows uint16) []byte {
+	b, _ := json.Marshal(resize{"resize", int(cols), int(rows)})
+	return b
+}
+
+// ParseResize reads a ResizeFrame; anything else, or a side outside 1..1000, is ok=false.
+func ParseResize(b []byte) (cols, rows uint16, ok bool) {
+	var m resize
+	if json.Unmarshal(b, &m) != nil || m.Type != "resize" || m.Cols < 1 || m.Cols > 1000 || m.Rows < 1 || m.Rows > 1000 {
+		return 0, 0, false
+	}
+	return uint16(m.Cols), uint16(m.Rows), true
 }
 
 // ActorOf is who did it, in one string, for the audit row.

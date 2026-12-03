@@ -511,7 +511,7 @@ func Usage(version string) string {
 		"",
 		"ssh:        pstack ssh <hostname> | --stack <deployment> --app <service>   a shell in that container",
 		"            [--container <name>] [--shell sh|bash|ash|zsh|fish]",
-		"            line mode: no prompt, no ^C, no curses. Exit: the shell's status.",
+		"            a terminal gets a pty; piped input is line mode. Exit: the shell's status.",
 		"            env: PSTACK_API_URL · PSTACK_TOKEN",
 		"",
 		"api:        pstack api <group> <command>     every HTTP route as a command, generated from",

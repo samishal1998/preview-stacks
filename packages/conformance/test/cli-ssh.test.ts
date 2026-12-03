@@ -118,6 +118,16 @@ describe.skipIf(NO_CLI)('pstack ssh', () => {
     });
   });
 
+  test('end of input is an EOF for whatever is reading it, not the word exit', async () => {
+    // negative control: send "\nexit\n" on local EOF (client.go's eofInput, always) — `cat` never
+    // reads EOF and this times out.
+    await withHost(false, async (_s, ssh) => {
+      const r = await ssh(['--stack', 'd', '--app', 'app'], 'cat >/dev/null; echo AFTER-EOF; exit 4\n');
+      expect(r.stdout).toBe('AFTER-EOF\n');
+      expect(r.code).toBe(4);
+    });
+  });
+
   test("the server's refusal arrives in its own words, with the containers it offers", async () => {
     // negative control: answer every refused upgrade with "the API answered 404" — the sentence
     // and the list below are gone.

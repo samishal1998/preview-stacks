@@ -7,8 +7,13 @@
 - **Client:** `deployments.subdomains(id)` and `deployments.setSubdomains(id, service, depth)`;
   `deployments.logs()` takes `until`; `notifiers.meta()` types each type's `fields`.
 - **CLI:** `pstack ssh <hostname>` or `pstack ssh --stack <deployment> --app <service>`: a shell in
-  that container through the API's terminal route. Not SSH: no keys, no port. Line mode, no TTY;
-  exits with the shell's status.
+  that container through the API's terminal route. Not SSH: no keys, no port. On a terminal: a pty
+  (prompt, `^C`, job control, curses, resize). Piped: line mode; end of input closes the shell's
+  stdin. Exits with the shell's status.
+- **API:** the terminal route gives a pty to a client that offers the `pstack.tty` WebSocket
+  subprotocol (`cols`, `rows`; resize as a TEXT frame); an empty BINARY frame closes the shell's
+  stdin in line mode. Clients that offer nothing are unchanged. A dropped pty session's shell is
+  hung up in the container.
 
 ### Changed
 
@@ -30,6 +35,9 @@
 
 ### Fixed
 
+- **API:** a terminal session whose shell is not reading its input ends when the client leaves or
+  the server stops (it was held until the shell read or exited). While input is backed up the server
+  sends an empty BINARY frame every 2 s.
 - **Loki settings:** a step message cut at 300 characters no longer keeps the start of an S3 secret.
 - **Settings:** two concurrent `max_jobs` writes leave the live cap equal to the stored one.
 - **CLI:** `pstack init` refuses to run when it cannot read `control/.env`, instead of skipping its

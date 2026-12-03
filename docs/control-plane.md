@@ -730,8 +730,8 @@ See [`bootstrap.md` §9](bootstrap.md#9-hardening-checklist) for the full checkl
 
 ### 5c. The container terminal (0.12.0)
 
-`GET /api/deployments/:id/terminal?container=…&shell=sh`, upgraded to a WebSocket. The **Terminal**
-tab in the advanced UI is the client.
+`GET /api/deployments/:id/terminal?container=…&shell=sh[&cols=…&rows=…]`, upgraded to a WebSocket.
+The **Terminal** tab in the UIs and `pstack ssh` are the clients.
 
 **The container name is not trusted, and that is the whole security story.** `docker exec` accepts
 any container the daemon knows — Traefik, another PR's stack, and the pstack control container
@@ -746,14 +746,29 @@ the wrong container.
 | Auth | session cookie (or bearer) | A browser cannot put an `Authorization` header on a WebSocket — which is exactly why sessions became cookies in 0.10.0. The handshake is a same-origin GET and carries it automatically. **No token ever goes in the URL**: URLs land in proxy logs and browser history. |
 | Who | root or an `admin` user | Everyone is `admin` today, so the check is currently a no-op — it is in the code path now so that when roles become real, the decision about who gets a shell on the host is already where it belongs. |
 | Audit | a row per session, written at OPEN | `GET /api/terminal-sessions`. Written when the shell opens, not when it closes, so a session ended by process death still leaves a record. The actor is denormalized: deleting the account must not erase the fact that it opened a shell. |
-| **No pty** | `docker exec -i`, not `-it` | A real terminal needs `script` (or a pty binding) whose flags differ across distributions, and it was never run on a real host — so pstack ships the half it can stand behind. |
+| **Pty, opt-in** | the `pstack.tty` WebSocket subprotocol | A client that offers it is answered `pstack.tty` and gets `docker exec -it` on a pty pstack opened (`/dev/ptmx` through `golang.org/x/sys/unix`, the shell in its own session with the slave as its controlling terminal). The answer is in the handshake, so a client knows before its first frame, an older server answers nothing, and the container cannot forge it. Without the offer (the three UIs), or where no pty opens (not Linux): line mode, `docker exec -i`, as before. Chosen over the Engine API's exec endpoints because it keeps the argv seam and the fake `docker` the tests use. |
+| Dropped pty session | one `docker exec <id> sh -c …` that sends SIGHUP to the session's processes | Killing `docker exec -it` leaves its shell running in the container (`-i` does not: its stdin closes). The shell carries `PSTACK_TERMINAL=<session id>`; the reap finds it in `/proc/*/environ`. Best-effort: it needs `sh`, `tr`, `grep` and `/proc` in the image. |
 
-**What "no pty" costs, concretely:** no prompt, no job control, no `Ctrl-C`, and no full-screen
+| Mode | Client frames | Server frames |
+|---|---|---|
+| line | every frame is stdin, CR → NL. An empty BINARY frame closes the shell's stdin; output and the exit notice still arrive. | TEXT is pstack (banner, exit notice), BINARY is the container |
+| pty | BINARY is stdin, verbatim. TEXT is control and is never typed: `{"type":"resize","cols":N,"rows":M}` (1..1000 each), anything else dropped. | the same |
+
+A client that offers `pstack.line` is answered `pstack.line`: line mode, and proof the server honours
+the empty frame. `pstack ssh` sends a line reading `exit` at end of input only to a server that
+answers nothing.
+
+A shell that is not reading its input stops the server reading the socket: that is the flow control.
+While it lasts the server sends an empty BINARY frame every 2 s (no output; a client writes nothing
+for it), and a failed send ends the session — a socket that is not read cannot report a client that
+left.
+
+**What line mode costs, concretely:** no prompt, no job control, no `Ctrl-C`, and no full-screen
 programs (`top`, `vim`). What still works is everything an operator usually opens a shell for —
 `ls`, `cat`, `env`, `psql`, `redis-cli`, a migration command. The UI says this on the page rather
 than letting an operator conclude the terminal is broken.
 
-**The line discipline is emulated, because that is what a pty actually was.** A pty does two
+**In line mode the line discipline is emulated, because that is what a pty actually was.** A pty does two
 translations that nothing else does, and missing either one looks like a bug rather than a missing
 feature:
 

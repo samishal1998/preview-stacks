@@ -27,8 +27,38 @@ func TestPrincipals(t *testing.T) {
 	if !IsShell("bash") || IsShell("cmd") || IsShell(nil) || IsShell(1) {
 		t.Fatal("isShell")
 	}
-	if strings.Join(ExecArgv("abc; rm -rf /", "sh"), "\x00") != "docker\x00exec\x00-i\x00abc; rm -rf /\x00sh" {
-		t.Fatal("argv must not be re-split")
+}
+
+// negative control: drop `-t` from the pty argv (docker then allocates no terminal in the
+// container), or add anything to the line-mode one.
+func TestExecArgv(t *testing.T) {
+	if got := strings.Join(ExecArgv("abc; rm -rf /", "sh", ""), "\x00"); got != "docker\x00exec\x00-i\x00abc; rm -rf /\x00sh" {
+		t.Fatalf("line mode %q: argv must not be re-split, and is what it always was", got)
+	}
+	if got := strings.Join(ExecArgv("abc", "bash", "17"), " "); got != "docker exec -it -e PSTACK_TERMINAL=17 abc bash" {
+		t.Fatalf("pty mode %q", got)
+	}
+	if got := ReapArgv("abc; x", "17"); strings.Join(got[:5], "\x00") != "docker\x00exec\x00abc; x\x00sh\x00-c" || got[len(got)-1] != "17" || len(got) != 8 {
+		t.Fatalf("reap %q", got)
+	}
+}
+
+// negative control: accept a side of 0 → the kernel is told the window has no columns.
+func TestParseResize(t *testing.T) {
+	if c, r, ok := ParseResize(ResizeFrame(132, 43)); !ok || c != 132 || r != 43 {
+		t.Fatalf("round trip: %d %d %v", c, r, ok)
+	}
+	if string(ResizeFrame(132, 43)) != `{"type":"resize","cols":132,"rows":43}` {
+		t.Fatalf("frame %s", ResizeFrame(132, 43))
+	}
+	for _, bad := range []string{
+		`{"type":"resize","cols":0,"rows":43}`, `{"type":"resize","cols":80,"rows":1001}`, `{"type":"resize","cols":-1,"rows":5}`,
+		`{"type":"other","cols":80,"rows":24}`, `{"cols":80,"rows":24}`, `{"type":"resize","cols":"80","rows":24}`,
+		`ls -la`, ``, `[80,24]`, `{"type":"resize","cols":70000,"rows":24}`,
+	} {
+		if _, _, ok := ParseResize([]byte(bad)); ok {
+			t.Errorf("%q was accepted", bad)
+		}
 	}
 }
 

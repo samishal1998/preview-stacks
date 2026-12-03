@@ -117,8 +117,8 @@ func TuningFromEnv(env func(string) (string, bool)) Tuning {
 	}
 }
 
-// CrToNl is CR → NL for terminal input. With no pty there is no line discipline, so this is the only
-// thing standing between "Enter" and a shell that never runs anything. CRLF collapses to ONE NL, or
+// CrToNl is CR → NL for terminal input in line mode. With no pty there is no line discipline, so
+// this is the only thing standing between "Enter" and a shell that never runs anything. CRLF collapses to ONE NL, or
 // every Enter from a client that sends both would run the line and then an empty one. Same rule for
 // text and binary frames.
 func CrToNl(b []byte) []byte {
