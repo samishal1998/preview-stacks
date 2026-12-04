@@ -1066,8 +1066,8 @@ func AdvancedUIService(ui UI) string {
 // Omitted entirely unless logging is loki: the template gains no line of its own, so every host
 // without it renders byte-identical.
 //
-// Pushes arrive through Traefik's websecure entrypoint, and Traefik is the only other member of the
-// `logs` network. The password is hashed HERE because compose cannot hash: `{SHA}`, not bcrypt,
+// Pushes arrive through Traefik's websecure entrypoint. Traefik, Grafana and pstack (which reads the
+// query API for GET …/logs/query) are the other members of the `logs` network. The password is hashed HERE because compose cannot hash: `{SHA}`, not bcrypt,
 // because Traefik checks it on every push — about one per container per second — and a 128-bit
 // random secret needs no slow hash. The discovery label keeps `${LOKI_PUSH_PASSWORD}` for compose to
 // fill from .env, so the password itself is never in this file.
@@ -1084,8 +1084,8 @@ func LokiService(logging Logging, challenge Challenge, password string) string {
 		"    image: grafana/loki:" + swarm.LokiVersion,
 		"    restart: unless-stopped",
 		controlLogCap,
-		"    # Only Traefik shares this network. Never preview-ingress: Loki has no auth, and every preview",
-		"    # container sits on preview-ingress — any of them could read every stack's logs.",
+		"    # Traefik and pstack share this network; pstack reads the query API. Never preview-ingress: Loki has",
+		"    # no auth, and every preview container sits on preview-ingress — any could read every stack's logs.",
 		"    networks: [logs]",
 		`    command: ["-config.file=/etc/loki/config.yaml"]`,
 		"    environment:",
@@ -1126,8 +1126,8 @@ func LokiService(logging Logging, challenge Challenge, password string) string {
 }
 
 // GrafanaService is the Grafana container, appended after LokiService at the same marker and, like it,
-// omitted entirely unless logging is loki: Loki's query API is on the logs network only, so Grafana is
-// how its logs are read. Sign-in is pstack's. Traefik's forwardAuth asks pstack about every request and
+// omitted entirely unless logging is loki: Loki's query API is on the logs network only, so Grafana
+// (and pstack's redacted GET …/logs/query) is how its logs are read. Sign-in is pstack's. Traefik's forwardAuth asks pstack about every request and
 // Grafana trusts the two headers pstack answers with, so the network, the stripped headers and the
 // router priority below are the whole of its auth. The block's comments say why each one holds.
 func GrafanaService(logging Logging, challenge Challenge) string {
@@ -1142,7 +1142,7 @@ func GrafanaService(logging Logging, challenge Challenge) string {
 		"    restart: unless-stopped",
 		controlLogCap,
 		"    # The logs network ONLY. Never preview-ingress, never a published port: anything that reaches",
-		"    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik and Loki share it.",
+		"    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik, Loki and pstack share it.",
 		"    networks: [logs]",
 		"    volumes:",
 		"      - grafana:/var/lib/grafana      # users, preferences, and the Drilldown plugin download",
@@ -1208,7 +1208,7 @@ func GrafanaService(logging Logging, challenge Challenge) string {
 	return strings.Join(append(lines,
 		"      - traefik.http.routers.pstack-grafana.middlewares=pstack-grafana-auth",
 		"      # pstack, by service name, over preview-ingress, the network Traefik already reaches pstack on",
-		"      # (the advanced UI's nginx dials the same name). pstack does not join `logs`.",
+		"      # (the advanced UI's nginx dials the same name).",
 		"      - traefik.http.middlewares.pstack-grafana-auth.forwardauth.address=http://pstack:7878/api/auth/grafana/verify",
 		"      - traefik.http.middlewares.pstack-grafana-auth.forwardauth.trustForwardHeader=false",
 		"      # EVERY header Grafana reads: header_name plus each GF_AUTH_PROXY_HEADERS value. Traefik deletes",
@@ -1227,7 +1227,7 @@ func GrafanaService(logging Logging, challenge Challenge) string {
 // instead of the advanced UI's copy silently standing in for it.
 func traefikBlock(template string) string { return blockOf(template, "traefik") }
 
-// pstackBlock is traefikBlock for the "  pstack:" service: ScalerWiring's networks anchor.
+// pstackBlock is traefikBlock for the "  pstack:" service: LokiWiring's and ScalerWiring's networks anchor.
 func pstackBlock(template string) string { return blockOf(template, "pstack") }
 
 func blockOf(template, key string) string {
@@ -1250,8 +1250,10 @@ func blockOf(template, key string) string {
 // only one possible home.
 func identity(s string) string { return s }
 
-// LokiWiring is the rest of Loki's plumbing: Traefik joins the `logs` network, and the file declares
-// the `loki` and `grafana` volumes and that network. Literal edits of lines the template already has,
+// LokiWiring is the rest of Loki's plumbing: Traefik and pstack join the `logs` network (pstack to
+// read Loki's query API; owner, 2026-12-03), and the file declares the `loki` and `grafana` volumes
+// and that network. pstack's line is the one logging-only difference in its service block, so
+// `pstack logging loki|off` recreates pstack. Literal edits of lines the template already has,
 // not new markers — every marker leaves a line behind when it renders "off", so a new one would change
 // the compose file of every existing host.
 //
@@ -1270,6 +1272,7 @@ func LokiWiring(template string, logging Logging) (string, error) {
 		haystack           func(string) string
 	}{
 		{"Traefik networks line", "    networks: [preview-ingress]\n", "    networks: [preview-ingress, logs]\n", traefikBlock},
+		{"pstack networks line", "    networks: [preview-ingress, preview-shared]\n", "    networks: [preview-ingress, preview-shared, logs]\n", pstackBlock},
 		{"letsencrypt volume", "volumes:\n  letsencrypt:\n", "volumes:\n  letsencrypt:\n  loki:\n  grafana:\n", identity},
 		{"preview-shared network", "  preview-shared:\n    external: true\n", "  preview-shared:\n    external: true\n  logs: {}\n", identity},
 	} {
@@ -1314,7 +1317,8 @@ func ScalerService(on bool) string {
 
 // ScalerWiring is LokiWiring for the scaler: pstack joins the `scaler` network and the file declares
 // it. Run after LokiWiring, so `scaler: {}` lands between `preview-shared` and `logs`. The networks
-// anchor is checked inside pstack's own block, for traefikBlock's reason.
+// anchor is checked inside pstack's own block, for traefikBlock's reason, and is a prefix with no `]`:
+// LokiWiring has already put `, logs]` on that line when both are on.
 func ScalerWiring(template string, on bool) (string, error) {
 	if !on {
 		return template, nil
@@ -1323,7 +1327,7 @@ func ScalerWiring(template string, on bool) (string, error) {
 		what, anchor, with string
 		haystack           func(string) string
 	}{
-		{"pstack networks line", "    networks: [preview-ingress, preview-shared]\n", "    networks: [preview-ingress, preview-shared, scaler]\n", pstackBlock},
+		{"pstack networks line", "    networks: [preview-ingress, preview-shared", "    networks: [preview-ingress, preview-shared, scaler", pstackBlock},
 		{"preview-shared network", "  preview-shared:\n    external: true\n", "  preview-shared:\n    external: true\n  scaler: {}\n", identity},
 	} {
 		if !strings.Contains(e.haystack(template), e.anchor) {

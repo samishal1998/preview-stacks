@@ -118,6 +118,9 @@ type Options struct {
 	Domain string
 	// MetricsURL is Traefik's Prometheus endpoint (PSTACK_TRAEFIK_METRICS). What sleep.idle reads.
 	MetricsURL string
+	// LokiURL replaces the address GET …/logs/query finds for Loki from docker (PSTACK_LOKI_URL). For
+	// tests and the conformance harness; a host never sets it. Whether logging is on is still docker's.
+	LokiURL string
 	// Scheduler tuning — a minute on a host, milliseconds in a test.
 	SchedulerTickMs int64
 	SchedulerFetch  scheduler.Fetcher

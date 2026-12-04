@@ -465,6 +465,40 @@ func TestUpgrade(t *testing.T) {
 		}
 	})
 
+	t.Run("re-running init from a pre-query loki host's state puts pstack on the logs network", func(t *testing.T) {
+		// What `pstack upgrade` does to an existing Loki host: read the old compose, run init again.
+		// negative control: drop the pstack networks entry from LokiWiring — the re-rendered file keeps the old line.
+		const old, now = "    networks: [preview-ingress, preview-shared]\n", "    networks: [preview-ingress, preview-shared, logs]\n"
+		dataDir := lokiControl(t, lokiPassword)
+		path := filepath.Join(dataDir, "control", "docker-compose.yml")
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The file an older release rendered: pstack off the logs network.
+		if err := os.WriteFile(path, []byte(strings.Replace(string(b), now, old, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := mustRead(t, dataDir)
+		if s.Logging != initctl.Loki {
+			t.Fatalf("logging = %q", s.Logging)
+		}
+		t.Setenv("PSTACK_LOKI_PASSWORD", s.LokiPassword)
+		if err := initctl.Init(initctl.Options{
+			DataDir: dataDir, Domain: s.Domain, AcmeEmail: s.AcmeEmail, Challenge: s.Challenge, UI: s.UI,
+			Orchestrator: spec.Compose, Logging: s.Logging, Runner: healthyRunner(), Out: &bytes.Buffer{},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(after), now) != 1 || strings.Contains(string(after), old) {
+			t.Errorf("the re-rendered compose does not put pstack on logs:\n%s", after)
+		}
+	})
+
 	t.Run("a logging-off host reads none, is not refused for having no password, and plans no --logging", func(t *testing.T) {
 		// negative control: read LOKI_PUSH_PASSWORD through need() — ReadControlState refuses the off host.
 		s := mustRead(t, realControl(t, initctl.Basic, initctl.HTTP01))

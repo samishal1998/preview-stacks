@@ -43,6 +43,7 @@ var (
 	shareRe        = regexp.MustCompile(`^/api/deployments/([^/]+)/share$`)
 	logsRe         = regexp.MustCompile(`^/api/deployments/([^/]+)/logs$`)
 	logStreamRe    = regexp.MustCompile(`^/api/deployments/([^/]+)/logs/stream$`)
+	logsQueryRe    = regexp.MustCompile(`^/api/deployments/([^/]+)/logs/query$`)
 	sourceRe       = regexp.MustCompile(`^/api/deployments/([^/]+)/source$`)
 	containerRe    = regexp.MustCompile(`^/api/deployments/([^/]+)/containers/([^/]+)/(start|stop|restart)$`)
 	terminalRe     = regexp.MustCompile(`^/api/deployments/([^/]+)/terminal$`)

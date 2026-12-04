@@ -5,7 +5,12 @@
 ### Added
 
 - **Client:** `deployments.subdomains(id)` and `deployments.setSubdomains(id, service, depth)`;
-  `deployments.logs()` takes `until`; `notifiers.meta()` types each type's `fields`.
+  `deployments.logs()` takes `until`; `notifiers.meta()` types each type's `fields`;
+  `deployments.logsQuery(id, { service, q, regex, since, until, limit, direction })`.
+- **API:** `GET /api/deployments/:id/logs/query` (`pstack api deployments logs query`): a
+  deployment's lines from Loki, redacted like `/logs`. Viewer and the share `logs` view; `q` and
+  `regex` are developer. Default window 1h (168h at most), `limit` 200 (2000 at most). 409 with
+  logging off. **A host already on Loki runs `pstack upgrade` first**; until then it answers 503.
 - **CLI:** `pstack ssh <hostname>` or `pstack ssh --stack <deployment> --app <service>`: a shell in
   that container through the API's terminal route. Not SSH: no keys, no port. On a terminal: a pty
   (prompt, `^C`, job control, curses, resize). Piped: line mode; end of input closes the shell's
@@ -17,6 +22,12 @@
 
 ### Changed
 
+- **Logging:** with `--logging loki`, the pstack container joins the control stack's `logs` network
+  to read Loki's query API. Loki gets no new route and stays off `preview-ingress`.
+  **`pstack logging loki` and `pstack logging off` now recreate the pstack container**: a job
+  running during the switch dies. Logging-off hosts render byte-identical.
+- **Goldens:** the three `-loki` render cells (pstack's `networks:` line, three comment lines) and
+  their three `init-dry-*` transcripts (the compose file's byte count).
 - **API:** a write or a WebSocket upgrade with no bearer answers 403 `cross-origin request refused`
   when `Sec-Fetch-Site` is neither `same-origin` nor `none`, or, with that header absent, when
   `Origin` does not name the request's `Host`. The CLI, CI, the SDK and curl send neither header and

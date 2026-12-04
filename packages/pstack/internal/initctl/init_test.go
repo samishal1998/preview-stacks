@@ -857,7 +857,7 @@ var grafanaServiceSpecLines = []string{
 	"        max-size: 50m",
 	`        max-file: "3"`,
 	"    # The logs network ONLY. Never preview-ingress, never a published port: anything that reaches",
-	"    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik and Loki share it.",
+	"    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik, Loki and pstack share it.",
 	"    networks: [logs]",
 	"    volumes:",
 	"      - grafana:/var/lib/grafana      # users, preferences, and the Drilldown plugin download",
@@ -919,7 +919,7 @@ var grafanaServiceSpecLines = []string{
 	"      - traefik.http.routers.pstack-grafana.tls.certresolver=le",
 	"      - traefik.http.routers.pstack-grafana.middlewares=pstack-grafana-auth",
 	"      # pstack, by service name, over preview-ingress, the network Traefik already reaches pstack on",
-	"      # (the advanced UI's nginx dials the same name). pstack does not join `logs`.",
+	"      # (the advanced UI's nginx dials the same name).",
 	"      - traefik.http.middlewares.pstack-grafana-auth.forwardauth.address=http://pstack:7878/api/auth/grafana/verify",
 	"      - traefik.http.middlewares.pstack-grafana-auth.forwardauth.trustForwardHeader=false",
 	"      # EVERY header Grafana reads: header_name plus each GF_AUTH_PROXY_HEADERS value. Traefik deletes",
@@ -1067,8 +1067,9 @@ func TestLokiWiring(t *testing.T) {
 		}
 	})
 
-	t.Run("each edit lands once: Traefik's networks, the top-level volumes and networks", func(t *testing.T) {
+	t.Run("each edit lands once: Traefik's and pstack's networks, the top-level volumes and networks", func(t *testing.T) {
 		// negative control: strings.ReplaceAll for the networks anchor in LokiWiring — advanced-ui joins logs too.
+		// negative control: drop the pstack networks entry from LokiWiring — pstack's list has no logs.
 		// negative control: leave "  grafana:\n" out of LokiWiring's letsencrypt-volume `with` — the volumes edit appears 0 times and volumes has no grafana.
 		for _, c := range []initctl.Challenge{initctl.HTTP01, initctl.DNS01} {
 			got, err := initctl.LokiWiring(substituted(c, initctl.Advanced, initctl.LokiService(initctl.Loki, c, pw)+initctl.GrafanaService(initctl.Loki, c)), initctl.Loki)
@@ -1077,6 +1078,7 @@ func TestLokiWiring(t *testing.T) {
 			}
 			for _, edit := range []string{
 				"    networks: [preview-ingress, logs]\n",
+				"    networks: [preview-ingress, preview-shared, logs]\n",
 				"volumes:\n  letsencrypt:\n  loki:\n  grafana:\n",
 				"  preview-shared:\n    external: true\n  logs: {}\n",
 			} {
@@ -1093,6 +1095,10 @@ func TestLokiWiring(t *testing.T) {
 			if n := fmt.Sprint(svcs.GetMap("traefik").GetSlice("networks")); n != "[preview-ingress logs]" {
 				t.Errorf("%s: traefik networks %s", c, n)
 			}
+			// pstack reads Loki's query API over it.
+			if n := fmt.Sprint(svcs.GetMap("pstack").GetSlice("networks")); n != "[preview-ingress preview-shared logs]" {
+				t.Errorf("%s: pstack networks %s", c, n)
+			}
 			// The advanced UI's identical line comes after Traefik's and must stay off `logs`.
 			if n := fmt.Sprint(svcs.GetMap("advanced-ui").GetSlice("networks")); n != "[preview-ingress]" {
 				t.Errorf("%s: advanced-ui networks %s", c, n)
@@ -1103,22 +1109,44 @@ func TestLokiWiring(t *testing.T) {
 			if svcs.GetMap("grafana") == nil || !d.GetMap("volumes").Has("grafana") {
 				t.Errorf("%s: the grafana service or volume is missing", c)
 			}
-			// Anything that reaches :3000 can send X-WEBAUTH-USER, so only Traefik (and Loki) may share it.
+			// Anything that reaches :3000 can send X-WEBAUTH-USER, so only Traefik, Loki and pstack may share it.
 			if n := fmt.Sprint(svcs.GetMap("grafana").GetSlice("networks")); n != "[logs]" {
 				t.Errorf("%s: grafana networks %s", c, n)
 			}
 		}
 	})
 
-	t.Run("Grafana adds nothing to pstack's service block", func(t *testing.T) {
-		// pstack finds Grafana from docker (inspect.GrafanaOn), so Grafana needs nothing here. Slice 2's
-		// ./loki mount is in both modes, so the switch leaves pstack's block, and pstack, alone.
+	t.Run("the logs network is the only difference in pstack's service block", func(t *testing.T) {
+		// pstack finds Grafana from docker (inspect.GrafanaOn), and slice 2's ./loki mount is in both
+		// modes. The one logging-only line is the network pstack reads Loki's query API over.
 		// negative control: append {"pstack environment", "      DOCKER_CONFIG: /docker-config\n", "      DOCKER_CONFIG: /docker-config\n      PSTACK_GRAFANA: \"on\"\n", identity} to LokiWiring's entries — the blocks differ.
+		// negative control: drop the pstack networks entry from LokiWiring — the on block has no `, logs]` to strip.
 		t.Setenv("PSTACK_LOKI_PASSWORD", pw)
 		_, off := render(t, nil)
 		_, on := render(t, func(o *initctl.Options) { o.Logging = initctl.Loki })
-		if got, want := serviceBlock(on, "pstack"), serviceBlock(off, "pstack"); got == "" || got != want {
-			t.Errorf("pstack's block differs with loki on\n--- on\n%s\n--- off\n%s", got, want)
+		got := serviceBlock(on, "pstack")
+		if strings.Count(got, "    networks: [preview-ingress, preview-shared, logs]\n") != 1 {
+			t.Fatalf("pstack is not on logs with loki on:\n%s", got)
+		}
+		got = strings.Replace(got, "preview-shared, logs]\n", "preview-shared]\n", 1)
+		if want := serviceBlock(off, "pstack"); got != want {
+			t.Errorf("pstack's block differs by more than the logs network\n--- on\n%s\n--- off\n%s", got, want)
+		}
+		if strings.Contains(off, ", logs]") || strings.Contains(off, "logs: {}") {
+			t.Errorf("logging off still names logs:\n%s", off)
+		}
+	})
+
+	t.Run("only pstack's own networks line counts, not a copy outside its block", func(t *testing.T) {
+		// negative control: change the pstack entry's haystack from pstackBlock to identity — the copy
+		// in the advanced UI's block stands in for pstack's removed one, and no error is returned.
+		const anchor = "    networks: [preview-ingress, preview-shared]\n"
+		in := substituted(initctl.HTTP01, initctl.Advanced, "")
+		// Traefik's line is the first `[preview-ingress]`, the advanced UI's the last.
+		last := strings.LastIndex(in, "    networks: [preview-ingress]\n")
+		in = strings.Replace(in[:last], anchor, "", 1) + anchor + in[last+len("    networks: [preview-ingress]\n"):]
+		if _, err := initctl.LokiWiring(in, initctl.Loki); err == nil || !strings.Contains(err.Error(), "pstack networks line") {
+			t.Fatalf("got %v, want an error naming the pstack networks line", err)
 		}
 	})
 
@@ -1146,6 +1174,7 @@ func TestLokiWiring(t *testing.T) {
 
 	for _, c := range []struct{ what, anchor string }{
 		{"Traefik networks line", "    networks: [preview-ingress]\n"},
+		{"pstack networks line", "    networks: [preview-ingress, preview-shared]\n"},
 		{"letsencrypt volume", "volumes:\n  letsencrypt:\n"},
 		{"preview-shared network", "  preview-shared:\n    external: true\n"},
 	} {
@@ -1463,8 +1492,8 @@ func TestInitLoki(t *testing.T) {
 		}
 	})
 
-	// The mount is in the template, not added by LokiWiring: `pstack logging loki|off` then leaves pstack's
-	// service byte-identical, so the switch never recreates pstack (and never kills a job in flight).
+	// The mount is in the template, not added by LokiWiring: without a writable control/loki the Loki
+	// PUTs answer 409. The switch still recreates pstack, for the logs network LokiWiring adds.
 	t.Run("pstack mounts ./loki read-write at /etc/loki with logging off and on", func(t *testing.T) {
 		// negative control: delete `      - ./loki:/etc/loki` from templates/control/docker-compose.yml — pstack's loki mounts read [] in both modes.
 		t.Setenv("PSTACK_LOKI_PASSWORD", "")
@@ -2124,7 +2153,7 @@ func TestScalerWiring(t *testing.T) {
 		if n := fmt.Sprint(svcs.GetMap("traefik").GetSlice("networks")); n != "[preview-ingress logs]" {
 			t.Errorf("traefik networks %s", n)
 		}
-		if n := fmt.Sprint(svcs.GetMap("pstack").GetSlice("networks")); n != "[preview-ingress preview-shared scaler]" {
+		if n := fmt.Sprint(svcs.GetMap("pstack").GetSlice("networks")); n != "[preview-ingress preview-shared scaler logs]" {
 			t.Errorf("pstack networks %s", n)
 		}
 	})
@@ -2138,7 +2167,8 @@ func TestScalerWiring(t *testing.T) {
 	})
 
 	for _, c := range []struct{ what, anchor string }{
-		{"pstack networks line", "    networks: [preview-ingress, preview-shared]\n"},
+		// A prefix, no `]`: LokiWiring has already put `, logs]` on the line when both are on.
+		{"pstack networks line", "    networks: [preview-ingress, preview-shared"},
 		{"preview-shared network", "  preview-shared:\n    external: true\n"},
 	} {
 		t.Run("a template without the "+c.what+" fails by name", func(t *testing.T) {

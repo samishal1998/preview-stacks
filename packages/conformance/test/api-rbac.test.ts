@@ -84,6 +84,7 @@ const TABLE: Row[] = [
   { method: 'GET', path: '/api/deployments/nope/runtime', min: 'viewer', ok: 404 },
   { method: 'GET', path: '/api/deployments/nope/logs', min: 'viewer', ok: 404 },
   { method: 'GET', path: '/api/deployments/nope/logs/stream', min: 'viewer', ok: 404 },
+  { method: 'GET', path: '/api/deployments/nope/logs/query', min: 'viewer', ok: 404 },
   { method: 'GET', path: '/api/deployments/nope/source', min: 'viewer', ok: 404 },
   { method: 'GET', path: '/api/deployments/nope/readiness', min: 'viewer', ok: 404 },
   { method: 'GET', path: '/api/deployments/nope/subdomains', min: 'viewer', ok: 404 },
@@ -546,6 +547,8 @@ describe('roles: the authorization matrix, end to end', () => {
       for (const path of [`/api/auth/me${q}`, `/api/deployments/pr-1${q}`, `/api/deployments/pr-1/logs${q}`, `/api/deployments/pr-1/runtime${q}`]) {
         expect(`${path} → ${(await fetch(`${base}${path}`)).status}`).toBe(`${path} → 200`);
       }
+      // The Loki query is the logs view's too: past the gate, and this host has logging off.
+      expect((await fetch(`${base}/api/deployments/pr-1/logs/query${q}`)).status).toBe(409);
       // …and nothing a role would have opened. A share is not a viewer with a shorter lifetime.
       for (const [method, path] of [
         ['GET', `/api/users${q}`],

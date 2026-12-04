@@ -39,6 +39,7 @@ import type {
   JobStub,
   Kind,
   Logs,
+  LogsQuery,
   LokiChunks,
   LokiSettings,
   LokiStorageInput,
@@ -245,6 +246,35 @@ export function createClient(opts: ClientOptions) {
             since: o.since,
             until: o.until,
             timestamps: o.timestamps ? 1 : undefined,
+          })}`,
+        ),
+
+      /**
+       * The deployment's lines from Loki, redacted (`--logging loki` hosts; 409 otherwise). `q` and
+       * `regex` need developer. The window defaults to the last hour and is 168h at most.
+       */
+      logsQuery: (
+        id: string,
+        o: {
+          service?: string;
+          q?: string;
+          regex?: string;
+          since?: string;
+          until?: string;
+          limit?: number;
+          direction?: 'backward' | 'forward';
+          vars?: Vars;
+        } = {},
+      ) =>
+        get<LogsQuery>(
+          `/api/deployments/${enc(id)}/logs/query${qs(o.vars, {
+            service: o.service,
+            q: o.q,
+            regex: o.regex,
+            since: o.since,
+            until: o.until,
+            limit: o.limit,
+            direction: o.direction,
           })}`,
         ),
     },

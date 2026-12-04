@@ -267,6 +267,29 @@ paths:
         - { name: timestamps, in: query, schema: { type: string, enum: ['1'] }, description: '1 prefixes each line with its time.' }
       responses: { '200': { $ref: '#/components/responses/Ok' } }
 
+  /api/deployments/{id}/logs/query:
+    parameters: [{ $ref: '#/components/parameters/DeploymentId' }]
+    get:
+      tags: [deployments]
+      operationId: queryDeploymentLogs
+      summary: A deployment's lines from Loki, redacted. Needs --logging loki.
+      parameters:
+        - { name: service, in: query, schema: { type: string }, description: One service instead of all. }
+        - { name: q, in: query, schema: { type: string, maxLength: 256 }, description: Only lines containing this text. Developer and up. }
+        - { name: regex, in: query, schema: { type: string, maxLength: 256 }, description: Only lines matching this RE2 expression. Developer and up. }
+        - { name: since, in: query, schema: { type: string }, description: 'Start of the window: a duration ago (10m, 2h) or an RFC3339 time. Default: 1h before until.' }
+        - { name: until, in: query, schema: { type: string }, description: 'End of the window, in the same forms. Default: now. The window is 168h at most.' }
+        - { name: limit, in: query, schema: { type: integer }, description: How many lines, 1–2000. Default 200. }
+        - { name: direction, in: query, schema: { type: string, enum: [backward, forward] }, description: 'backward (default) is newest first.' }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Logging is off on this host. }
+        '502': { description: Loki refused the query or its answer could not be read. }
+        '503': { description: 'Docker or Loki did not answer. On a host upgraded by hand: pstack upgrade.' }
+
   /api/deployments/{id}/source:
     parameters: [{ $ref: '#/components/parameters/DeploymentId' }]
     get:

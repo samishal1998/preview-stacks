@@ -357,6 +357,18 @@ export type Logs = {
   text: string;
 };
 
+export type LogsQuery = {
+  stack: string;
+  service: string | null;
+  since: string | null;
+  until: string | null;
+  limit: number;
+  direction: 'backward' | 'forward';
+  lines: number;
+  /** `ts` is RFC3339 with nanoseconds, UTC: usable as the next `since` or `until`. */
+  entries: Array<{ ts: string; service: string; text: string }>;
+};
+
 export type SpecMeta = {
   name: string;
   kind: Kind;

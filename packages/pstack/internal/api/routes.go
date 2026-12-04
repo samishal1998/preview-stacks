@@ -444,6 +444,13 @@ func (s *Server) routes(w http.ResponseWriter, r *http.Request, path string, who
 		}
 		return s.logStream(w, r, dep, vars)
 	}
+	if m := logsQueryRe.FindStringSubmatch(path); m != nil && r.Method == http.MethodGet {
+		dep, err := s.depOr404(w, m[1])
+		if err != nil || dep == nil {
+			return err
+		}
+		return s.deploymentLogsQuery(w, r, dep, vars, who)
+	}
 	if m := sourceRe.FindStringSubmatch(path); m != nil && r.Method == http.MethodGet {
 		dep, err := s.depOr404(w, m[1])
 		if err != nil || dep == nil {
