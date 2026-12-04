@@ -1055,7 +1055,8 @@ The plugin runs in the host's network namespace, so overlay DNS (`http://loki:31
 from it. `https://loki.<domain>/loki/api/v1/push` with basic auth needs only 443, which every node
 already reaches. The alternative, `<manager-ip>:3100`, needs a firewall rule per worker, and pstack
 manages no firewall. The router matches only the push path; Loki's query API is reachable from the
-`logs` network alone. The cost: the password is visible in `docker inspect` of a preview container
+`logs` network alone, which Traefik, Grafana and pstack share (pstack since 2026-12-03, to serve
+`GET …/logs/query`; it dials the loki container's address there, never the name). The cost: the password is visible in `docker inspect` of a preview container
 and in `compose.generated.yml` (it can only push), and pushes land only while Traefik is up.
 
 ### Plugin checks at deploy
@@ -1092,7 +1093,7 @@ status and S3's `<Code>` when it is letters only; the body is never echoed. A 3x
 followed. Loopback and private addresses are allowed: an internal MinIO is the normal case, and the
 §4d guard exists for typos.
 
-The probe runs from pstack's networks, not Loki's `logs` network. An endpoint that only
+The probe runs from pstack's networks, which are more than Loki's `logs` network. An endpoint that only
 `preview-shared` reaches passes the probe and fails in Loki after the cutover.
 
 ### The apply

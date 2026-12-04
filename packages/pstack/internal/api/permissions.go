@@ -246,6 +246,9 @@ var permissions = []perm{
 	// ── logs, source, containers, the shell, runtime, readiness ─────────────────────────────────
 	{re: logsRe, methods: mGet, min: auth.Viewer},
 	{re: logStreamRe, methods: mGet, min: auth.Viewer},
+	// The same tier as the two above. `q`/`regex` are developer, decided in the handler: Loki
+	// matches them against unredacted lines.
+	{re: logsQueryRe, methods: mGet, min: auth.Viewer},
 	{re: sourceRe, methods: mGet, min: auth.Viewer},
 	{re: containerRe, methods: mPost, min: auth.Developer},
 	{re: terminalRe, methods: mGet, min: auth.Developer},

@@ -198,6 +198,19 @@ describe('the client speaks the real API', () => {
     await stub.deployments.logs('pr-7', { since: '1h', until: '10m' });
     expect(new URL(urls[0]!).searchParams.get('until')).toBe('10m');
   });
+
+  // negative control: drop `q: o.q` from deployments.logsQuery; the URL carries no `q`.
+  test('logsQuery sends its window and filters to /logs/query', async () => {
+    const urls: string[] = [];
+    const stub = createClient({
+      baseUrl: 'http://pstack.test',
+      fetch: async (u: string) => (urls.push(u), Response.json({})),
+    });
+    await stub.deployments.logsQuery('pr-7', { service: 'web', q: 'a b', regex: 'x|y', since: '2h', until: '1h', limit: 5, direction: 'forward' });
+    const u = new URL(urls[0]!);
+    expect(u.pathname).toBe('/api/deployments/pr-7/logs/query');
+    expect(Object.fromEntries(u.searchParams)).toEqual({ service: 'web', q: 'a b', regex: 'x|y', since: '2h', until: '1h', limit: '5', direction: 'forward' });
+  });
 });
 
 describe('0.26.0: sleep/wake, share links, the swarm', () => {

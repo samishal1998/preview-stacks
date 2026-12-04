@@ -35,6 +35,12 @@ to") and `preview-shared` ("who may reach shared infrastructure") — then runs
 `docker compose -p pstack-control … up -d` and waits for the pstack container's healthcheck to
 pass before reporting success.
 
+With `--logging loki` the compose also declares a `logs` network. Loki and Grafana sit on it alone;
+Traefik joins it to route pushes and Grafana, and pstack joins it to read Loki's query API for
+`GET /api/deployments/:id/logs/query`. Loki has no auth, so it never joins `preview-ingress` and has
+no Traefik route but the push path. Because pstack's `networks:` line differs with logging on,
+`pstack logging loki|off` recreates the pstack container.
+
 It is idempotent. Re-running it is the supported way to change the domain, rotate the token, or
 move to a new image.
 

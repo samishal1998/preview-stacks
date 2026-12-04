@@ -123,6 +123,31 @@ func LokiPushURL(r exec.Runner) string {
 	return ""
 }
 
+// LokiQueryIP is the control loki container's address on the control stack's `logs` network, where
+// pstack reads the query API. An address, never the name `loki`: pstack also sits on preview-ingress
+// and preview-shared, where any preview service named `loki` answers to that name.
+// reachable=false: docker did not answer. found=false: no loki container (logging off). ip "":
+// found, but not running or not on the network.
+func LokiQueryIP(r exec.Runner) (ip string, found, reachable bool) {
+	ids, ok := idsByLabel(r, "com.docker.compose.project="+ControlProject)
+	if !ok {
+		return "", false, false
+	}
+	for _, raw := range inspectIDs(r, ids) {
+		// The name too: labels are a preview's to set, and docker gives a name to one container only.
+		if raw.Config == nil || raw.Config.Labels["com.docker.compose.service"] != "loki" || raw.Name != "/"+ControlProject+"-loki-1" {
+			continue
+		}
+		if raw.NetworkSettings != nil {
+			if n := raw.NetworkSettings.Networks[ControlProject+"_logs"]; n != nil {
+				return n.IPAddress, true, true
+			}
+		}
+		return "", true, true
+	}
+	return "", false, true
+}
+
 // GrafanaOn reports whether the control project has a `grafana` container. `-a`, as LokiPushURL: a
 // Grafana that is restarting is still this host's, and `pstack logging off` removes the container.
 func GrafanaOn(r exec.Runner) bool {

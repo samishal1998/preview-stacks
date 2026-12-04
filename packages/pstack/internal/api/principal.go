@@ -94,7 +94,7 @@ func shareAllows(who *auth.Principal, method, path string) bool {
 		return details
 	case "/runtime", "/readiness":
 		return details
-	case "/logs", "/logs/stream":
+	case "/logs", "/logs/stream", "/logs/query":
 		return logs
 	}
 	return false

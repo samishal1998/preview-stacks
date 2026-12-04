@@ -49,6 +49,7 @@ docker.
 | Change retention (1–365 days) and chunking | The Control page's Logging panel (maintainer and up), or `pstack api logging set` / `PUT /api/logging`. |
 | Move storage to S3 (one-way) | The Logging panel (admin), or `pstack api logging storage-set` / `PUT /api/logging/storage`. |
 | Read logs | Grafana at `grafana.<domain>`, for developer and up (viewers get 403). The advanced UI shows a `Grafana` link in the rail. |
+| Read a deployment's Loki lines from the API, redacted | `GET /api/deployments/:id/logs/query` (`pstack api deployments logs query`), viewer and up; see [§2e](#2e-the-query-route-2026-12-03). An existing Loki host runs `pstack upgrade` first. |
 | Add a worker | The join script and the worker cloud-config install the plugin before joining. Re-running the join script on an old worker installs it too. |
 | See which nodes lack the plugin | `pstack swarm`, or the Swarm page (`No loki plugin` badge). Both print the install line. |
 
@@ -99,9 +100,10 @@ network stays behind.
   - Basic auth `pstack:{SHA}<base64 sha1>`, hashed in Go because compose cannot hash.
 - **The push-URL label** is `https://pstack:${LOKI_PUSH_PASSWORD}@loki.${DOMAIN}/…`, so compose fills
   the password in from `.env`.
-- **Anchor edits.** `LokiWiring` edits three existing template lines, and checks each anchor before
+- **Anchor edits.** `LokiWiring` edits four existing template lines, and checks each anchor before
   editing it:
   - Traefik's networks line, matched inside the Traefik block only (R16);
+  - pstack's networks line, matched inside the pstack block only, which gains `logs` (2026-12-03, §2e);
   - the volumes, which gain `loki:` and `grafana:`;
   - the networks, which gain `logs: {}`.
 - **The injected block:**
@@ -241,6 +243,39 @@ network stays behind.
    table behind it. Signing out of pstack, session expiry or a deleted account ends Grafana access on
    the next request.
 
+### 2e. The query route (2026-12-03)
+
+`GET /api/deployments/:id/logs/query` reads one deployment's lines from Loki's `query_range` and
+redacts them with the call `GET …/logs` uses (`redact.RedactText`, the token and the stored secret
+values).
+
+| Path | Responsibility | Key symbols |
+|---|---|---|
+| `packages/pstack/internal/initctl/init.go` | pstack joins `logs` with Loki on. `ScalerWiring`'s pstack anchor became a prefix, because `LokiWiring` runs first. | `LokiWiring` (fourth entry), `ScalerWiring` |
+| `packages/pstack/internal/inspect/control.go` | The loki container's address on `pstack-control_logs`, with "docker silent" and "no container" kept apart | `LokiQueryIP` |
+| `packages/pstack/internal/api/routes_logquery.go` | The handler, the LogQL builder and the HTTP client. The header gives the rules. | `deploymentLogsQuery`, `lokiQuery`, `lokiRange`, `lokiClient`, `lokiBase` |
+| `packages/pstack/internal/api/{routes,routes_deploy,permissions,principal,server}.go`, `packages/pstack/internal/cli/serve.go` | Dispatch, `logsQueryRe`, the viewer row, the share `logs` case, and `Options.LokiURL` (`PSTACK_LOKI_URL`, env only, for tests) | — |
+| `packages/pstack/api/openapi.yaml`, `packages/client/src/{index,types}.ts` | `queryDeploymentLogs` (`pstack api deployments logs query`), `deployments.logsQuery()` | — |
+
+- **Scope.** The selector is the deployment's own logged services (`autolabel.LoggedServices`, read
+  from the compose file) as exact `service_name` values: `=` for one, an anchored `=~` set of
+  `QuoteMeta`'d names for several. A `service` parameter must be in that list. `service_name`
+  alone is ambiguous (stack `pr-1` service `api-web` and stack `pr-1-api` service `web` are both
+  `pr-1-api-web`), so the selector also pins the label the driver takes from docker:
+  `compose_project="<stack>"`, or `swarm_stack="<stack>"` on swarm (`lokiStackLabel`), and
+  `lokiRange` drops a stream that carries neither with that value.
+- **Filters.** `q` and `regex` each go in through one `strconv.Quote` literal (`|=`, `|~`). The
+  caller supplies no selector, stage or function, so the query is always a log query; an answer
+  whose `resultType` is not `streams` is a 502, and a stream the server did not ask for is dropped.
+- **Bounds.** Default window 1h, 168h at most; `limit` 200, 2000 at most; `q`/`regex` 256
+  characters; a 30s client with no redirects and no proxy; a 16 MiB body.
+- **Answers.** 409 logging off; 503 docker silent, Loki has no address on the network, or Loki did
+  not answer (the sentence names `pstack upgrade`); 502 for anything Loki said that is not a 200
+  streams answer, never with Loki's text.
+- **Existing hosts.** `initctl.Init` is the only writer of the control compose. `pstack upgrade`
+  (or `pstack upgrade --resume`) re-runs it and recreates pstack on `logs`. `pstack logging loki`
+  on a host already on loki answers "Nothing to do" and changes nothing.
+
 ---
 
 ## 3. Decisions
@@ -260,6 +295,10 @@ network stays behind.
 | Grafana signs in **with pstack accounts**, shipped as its own slice. | A second password is what SSO removed, and a new auth surface deserves its own review. | — |
 | (2026-09-15) **Viewers get no Grafana:** viewer → 403; developer and maintainer → Editor; admin → Admin; the link shows for developer and up. | Even a Grafana Viewer can query unredacted lines through panels or `/api/ds/query`. | Viewers read only pstack's redacted logs tab. |
 | (2026-09-15) "Proceed with all slices." Slices 2 and 3 were specced, planned and built the same orchestrated way. | Delegated. | Slice 1's spec was approved section by section (2026-09-14). The slice-2 and slice-3 specs were written by agents and not approved section by section. |
+| (2026-12-03, owner) **pstack joins the `logs` network** to read Loki's query API, and `GET /api/deployments/:id/logs/query` serves a deployment's lines redacted. Loki stays off preview-ingress with no new Traefik route. This reverses "only Traefik shares this network" and partly reverses "Logs are read in Grafana" above. | So pstack can reach Loki's query API. | pstack can now dial `loki:3100` and `grafana:3000`. Three `-loki` render goldens and three `init-dry-*-loki*` transcripts regenerated. |
+| (2026-12-03, implementation; **not yet ruled on by the owner**) A consequence of the row above: `pstack logging loki\|off` **recreates pstack**, so X1's "the switch never recreates pstack" no longer holds and a job running during the switch dies. | The network entry exists only with Loki on (the network does not exist otherwise), and it goes through `LokiWiring`. An unconditional entry would move every logging-off cell and `golden/host`. | Jobs die on a switch. The `./loki` mount stays unconditional. |
+| (2026-12-03, implementation; **not yet ruled on by the owner**) Loki is dialled at the loki container's **address** on `pstack-control_logs`, read from docker, not at `http://loki:3100`. | pstack is also on preview-ingress and preview-shared, where a preview service named `loki` answers to that name; the scaler's block names the same hazard. | One `docker ps` + inspect per query (it also decides the 409). To use the name instead, replace `lokiBase(ip)` with the constant. |
+| (2026-12-03, implementation; **not yet ruled on by the owner**) `q` and `regex` need **developer**; a viewer or a share link sending either gets 403. Everything else on the route mirrors `GET …/logs`. | Loki filters unredacted lines, so match/no-match is an oracle on a masked value, against the 2026-09-15 decision above. Developers already read unredacted lines in Grafana. | Viewers cannot search. To lift it, delete the one `who.Allows(auth.Developer)` check in `deploymentLogsQuery`. |
 | Slice-2 spec (delegated): the API **owns `control/loki/config.yaml`**. `init` writes it only when absent; a hand edit is reverted by the next apply. | Otherwise an `init`, `upgrade` or `logging loki` after an S3 save would write the one-period filesystem config back, and every log in S3 would become unreadable. | Hand edits do not stick. |
 | Slice-2 spec (delegated): S3 credentials go in an AWS shared-credentials file, not `${VAR}`. | `docker restart` keeps the environment from creation time. | Relies on the SDK re-reading the file (see real-host check 3 in slice 2's list). |
 | Slice-2 spec (delegated): moving to S3 adds a **future-dated schema period** and is one-way. The probe allows private and loopback endpoints. | Loki can only change storage by period. An internal MinIO is the normal case, and the caller is an admin. | There is no way back to filesystem. |
@@ -269,8 +308,8 @@ network stays behind.
 
 | Id | Decision | Why | Cost if wrong |
 |---|---|---|---|
-| X1 | pstack's `./loki:/etc/loki` mount is **unconditional** (logging off too), and `init` always creates `control/loki`. | pstack's environment is an explicit map, so a `pstack logging` toggle leaves pstack's service byte-identical and compose never recreates it. A mount only when logging is on would recreate pstack on every toggle and kill in-flight jobs. | 20 goldens regenerated once. Every host's pstack is recreated once, on its upgrade to 0.40.0. |
-| X2 | Slice 3's contract note C1 is reversed by X1: the switch does not recreate pstack, jobs survive, and real-host check 9 keeps "StartedAt unchanged". C1 now reads "No deviation" so the numbering holds. | It follows from X1. | The slice-3 spec would state a reversed claim. |
+| X1 | **Half superseded 2026-12-03** (§3a): the mount stays unconditional, but the switch now recreates pstack, for the `logs` network. As ruled: pstack's `./loki:/etc/loki` mount is **unconditional** (logging off too), and `init` always creates `control/loki`. | pstack's environment is an explicit map, so a `pstack logging` toggle leaves pstack's service byte-identical and compose never recreates it. A mount only when logging is on would recreate pstack on every toggle and kill in-flight jobs. | 20 goldens regenerated once. Every host's pstack is recreated once, on its upgrade to 0.40.0. |
+| X2 | **Superseded 2026-12-03** (§3a): the switch recreates pstack again. As ruled: Slice 3's contract note C1 is reversed by X1: the switch does not recreate pstack, jobs survive, and real-host check 9 keeps "StartedAt unchanged". C1 now reads "No deviation" so the numbering holds. | It follows from X1. | The slice-3 spec would state a reversed claim. |
 | X3 | Slice-3 contract notes C2–C15 stand as written. Examples: C2 (link for `can('developer')`), C4 (plain-text bodies through `http.Error`, which appends `\n`), C7 (`GRAFANA_SHIM` stays local to its test), C8 (Go tests build `New(Options{…})`, set `s.grafana`, and never call `Start`), C9 (slice 3 adds no migration, job, event, OpenAPI path, flag, env var or cloud-init change), C10 (the service-host refusal keys on `r.Host`, never `requestHost`). | Each was checked against the tree in pre-flight. | — |
 
 ### 3c. Slice 1 rulings (R1–R21)
@@ -324,8 +363,8 @@ Source: the L2 ledger.
 | Id | Decision | Why | Cost if wrong |
 |---|---|---|---|
 | S2-R1 | X1 made concrete. The mount goes after `- ./docker:/docker-config` in the template, with no Go change. The `control/loki` ensureDir is unconditional at 0755. `config.yaml` is written only with loki, and only when absent. `LokiWiring` anchor 4 was deleted. The golden set is 20 files. | See X1. | 20 goldens regenerate. Every pstack gains one idle mount. |
-| S2-R1b | Every "the switch recreates pstack" line in the plans and specs is corrected, and both instructions to amend slice 3's spec are deleted. Discharged by `e9c8504` on main, and by a supersession banner on the external slice-2 spec. | X2. | The slice-3 spec would be corrupted by a stale instruction. |
-| S2-R1c | Residual risk, recorded but not fixed: nothing reconciles on `pstack logging loki`. A hand-deleted `control/loki` comes back as defaults only at the next pstack restart. | pstack is never recreated by the switch (X1). | One sentence of docs. |
+| S2-R1b | **Superseded 2026-12-03** (§3a); the plans and specs keep the corrected-then text. As ruled: Every "the switch recreates pstack" line in the plans and specs is corrected, and both instructions to amend slice 3's spec are deleted. Discharged by `e9c8504` on main, and by a supersession banner on the external slice-2 spec. | X2. | The slice-3 spec would be corrupted by a stale instruction. |
+| S2-R1c | **Moot since 2026-12-03**: the switch restarts pstack, whose boot reconcile runs. As ruled: Residual risk, recorded but not fixed: nothing reconciles on `pstack logging loki`. A hand-deleted `control/loki` comes back as defaults only at the next pstack restart. | pstack is never recreated by the switch (X1). | One sentence of docs. |
 | S2-R1i | Without a writable `control/loki`, the PUTs answer 409 `Loki's config.yaml is missing or read-only — run pstack upgrade on the host`, not the spec's "the loki directory is not mounted here". **The ruling's own text is missing from the L2 ledger;** this is reconstructed from the design banner and the ledger's T12 entries. | It names what `loki.Writable` actually detects. | The external slice-2 spec and the slice-2 plan still carry the old string. |
 | S2-R2 | `loki_apply.go` uses one naming scheme: `phaseFind…phaseLog` constants and `lokiRender`. | Plan tasks T10 and T11 claimed amendments that never reached T9's code. | Edit anchors miss, and three conventions land in one file. |
 | S2-R3 | The fourth `permissions_test` row is kept only if `rootOnly` exists. | — | One test row. |
@@ -458,6 +497,29 @@ for `loki.`. By convention the body is kept as approved, so read the banner firs
 - **The upgrade to 0.40.0 recreates pstack.** Upgrading a host from 0.39.x or earlier recreates its
   pstack container once (X1), so jobs running during that upgrade die.
 
+**The query route (2026-12-03).**
+
+- **Never run against a real Loki.** Every test uses a fake `query_range`. That Loki 3.7.7 unquotes
+  a LogQL string exactly as Go's `strconv` quotes it rests on Loki's lexer using the same rules, and
+  was not checked against Loki's parser (no new Go module). See the real-host checks in §6a.
+- **The stack label is read from source, not from a host.** That the driver adds
+  `compose_project` / `swarm_stack` whatever `loki-external-labels` says, and that the `filename`
+  labeldrop leaves them, is from `clients/cmd/docker-driver/config.go` at v3.7.7. If a host's
+  streams lack the label the route answers 200 with no lines. §6a check 6.
+- **A stack moved between compose and swarm** is selected by its current label, so the lines it
+  shipped before the move are not returned.
+- **The switch recreates pstack.** `pstack logging loki` and `off` kill running jobs. The slice-3
+  release grep (`logging.*recreates pstack`, S3-R7; it lives only in the slice-3 plan) was written
+  to keep that claim out of `usage.md` and the CHANGELOG. Both now make it on purpose, worded
+  "recreate the pstack container", which the grep does not match.
+- **`pstack logging loki` does not repair an old Loki host.** It is already on loki, so nothing
+  re-renders. `pstack upgrade` does. Until then the route answers 503 with that instruction.
+- **pstack reaches Grafana and Loki directly.** A hook author already could, through the docker
+  socket. A notifier URL naming `loki` or `grafana` now resolves from pstack; it is POST-only with
+  fixed headers (no `X-WEBAUTH-USER`), and `notify`'s private-host guard was never a privilege
+  boundary.
+- **One docker read per query**, for the loki container's address.
+
 **Grafana (slice 3).**
 
 - **Lines are unredacted.** That is why viewers are refused.
@@ -484,7 +546,7 @@ for `loki.`. By convention the body is kept as approved, so read the banner firs
 
 **Out of scope** (not built):
 
-- **Slice 1:** a Loki read path in pstack, push-password rotation, plugin upgrades, multi-tenant Loki.
+- **Slice 1:** a Loki read path in pstack (built 2026-12-03, §2e), push-password rotation, plugin upgrades, multi-tenant Loki.
 - **Slice 2:** S3 → filesystem, moving buckets, runtime_config reloads, GCS or Azure, IAM roles,
   per-stack retention, carrying the settings in the portable config.
 - **Slice 3:** Grafana on added domains, dashboards and alerting, multiple orgs, offline Drilldown.
@@ -541,7 +603,8 @@ A docker shim cannot prove any of these checks. None has been run for any slice.
   - network isolation;
   - sign-out and demotion;
   - Grafana stopped;
-  - a switch with a job running (`StartedAt` unchanged);
+  - a switch with a job running (since 2026-12-03 pstack's `StartedAt` **changes** and the job dies;
+    the check as written expected it unchanged);
   - upgrade;
   - certificates;
   - code replay.
@@ -559,6 +622,23 @@ A docker shim cannot prove any of these checks. None has been run for any slice.
   6. `docker kill` pstack during the ready wait: after pstack restarts, the resume finishes without a
      second Loki restart, and `previous_config` is NULL.
   7. `ls -ln control/loki`: `s3-credentials` is `-rw------- 10001`.
+
+- **The query route (6 checks, 2026-12-03):**
+  1. On a host that ran Loki before the route: the route answers 503 naming `pstack upgrade`; after
+     `pstack upgrade`, `docker inspect pstack-control-pstack-1` lists `pstack-control_logs` and the
+     route answers 200.
+  2. `pstack logging off` then `loki`: pstack's `StartedAt` changes both times, and off leaves it
+     off the network (409 from the route).
+  3. `q='"} or {'` and `regex='.+"} | unwrap x'` return no line of another deployment and no Loki
+     parse error.
+  4. With a preview service named `loki` on preview-ingress, the route still returns the control
+     Loki's lines.
+  5. A line holding `PSTACK_TOKEN` and a stored secret comes back masked, for a viewer and for a
+     share link.
+  6. A compose stack's streams carry `compose_project=<stack>` and a swarm stack's
+     `swarm_stack=<stack>` (Grafana Explore, or `/loki/api/v1/series`). With stack `pr-1` service
+     `api-web` and stack `pr-1-api` service `web` both deployed, each route returns only its own
+     lines.
 
 ### 6b. Browser evidence that was run
 

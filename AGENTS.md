@@ -153,7 +153,7 @@ Foundations under `internal/` with no product logic: `omap` (the ordered map eve
 against `packages/conformance/golden/facts` — what the reference runtime measurably did.
 
 Every package has a `_test.go` beside it (~580 Go test functions). The black-box suite is
-`packages/conformance` (359 tests in 34 files: every route group, 106 CLI transcripts, a complete
+`packages/conformance` (365 tests in 35 files: every route group, 106 CLI transcripts, a complete
 host fixture). `packages/client/test/client.test.ts` drives the client against the spawned binary —
 that is the anti-drift check for the SDK.
 
@@ -299,9 +299,11 @@ CLOSED for the same reason: a non-empty allow-list plus no address is a refusal.
 nothing at all.**
 `LokiService`/`GrafanaService` return `""` without `--logging loki`, and `ScalerService` without
 `--scaler on`; all three ride the EXISTING `#__ADVANCED_UI_SERVICE__` marker. `LokiWiring` extends
-three existing lines and `ScalerWiring` two (pstack's `networks:` line, the top-level networks)
+four existing lines (Traefik's and pstack's `networks:` lines, the top-level volumes and networks)
+and `ScalerWiring` two (pstack's `networks:` line, the top-level networks)
 through anchors checked with `Contains` before `Replace(…, 1)`, and each fails init by name if one
-moved; `loki.Render`
+moved. `ScalerWiring`'s pstack anchor is a prefix with no `]`: `LokiWiring` runs first and has
+already put `, logs]` on that line; `loki.Render`
 walks 10 anchors the same way. *Why:* every `#__MARKER__` leaves a line
 behind when rendered off, so a new one changes every host's compose file. **Never add a marker.**
 0.40.0 changed every logging-off cell once, for that mount, and 0.45.0 once more, for a
@@ -309,9 +311,12 @@ behind when rendered off, so a new one changes every host's compose file. **Neve
 and in the service builders). Neither change is a precedent.
 
 **21. pstack's `./loki:/etc/loki` mount is unconditional**, and init creates `control/loki` at 0755
-in every mode. *Why (ruling X1):* pstack's env is an explicit list, so its service block is then
-identical on and off and `pstack logging loki|off` never recreates pstack — a logging-on-only mount
-would, killing running jobs. Without a writable `control/loki` the Loki PUTs answer 409.
+in every mode. *Why:* without a writable `control/loki` the Loki PUTs answer 409. Ruling X1's other
+reason, that `pstack logging loki|off` then never recreates pstack, no longer holds: the owner
+decided on 2026-12-03 that with Loki on pstack joins the `logs` network to read Loki's query API
+(`GET …/logs/query`), so the switch recreates pstack and kills running jobs. That network line is
+the ONLY logging-only difference in pstack's block (a test pins it); do not add a second. An
+existing Loki host gets it from `pstack upgrade`, not from `pstack logging loki` (same mode: a no-op).
 
 **22. `control.`, `api.`, `loki.` and `grafana.` are reserved on every domain, ALWAYS** — logging
 off too. `autolabel` refuses a `pstack.routing.host` naming one (a service with its own `traefik.*`
@@ -333,7 +338,10 @@ never a setting, so the CLI and the API inject the same thing.
 session hash MAC'd with `PSTACK_TOKEN`, with no table. Developer/maintainer → Editor, admin → Admin,
 viewer → 403 (owner, 2026-09-15: a Grafana Viewer still queries Loki's unredacted lines). Grafana
 and Loki sit on the `logs` network only, no published port: anything reaching :3000 can send
-`X-WEBAUTH-USER`; `authResponseHeaders` lists every header Grafana trusts. On/off comes from docker,
+`X-WEBAUTH-USER`; `authResponseHeaders` lists every header Grafana trusts. Traefik and pstack are
+the network's other members, so no pstack code may forward a caller-chosen request to `grafana` or
+`loki`: `GET …/logs/query` builds its own LogQL (exact `service_name` set, `q`/`regex` only inside
+`strconv.Quote`, developer and up for those two), dials Loki by container address, and redacts. On/off comes from docker,
 cached by `reindexLoop` (≤30 s), the last value kept when docker does not answer.
 
 **25. A Loki settings save restarts Loki and nothing else, and never strands data.** A `loki-apply`

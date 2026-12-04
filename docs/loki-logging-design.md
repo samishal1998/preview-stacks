@@ -50,6 +50,13 @@
 >   `GET /api/logging` adds one `ControlRuntime` per 10s poll per open Control page. The
 >   `pstack-control_logs` network left by logging off is still not pruned.
 >
+> **2026-12-03 (owner):** pstack joins the `logs` network to read Loki's query API for
+> `GET /api/deployments/:id/logs/query`. This supersedes two bullets above: `pstack logging loki|off`
+> now changes pstack's service and recreates pstack, so its boot reconcile runs on the switch. The
+> three rendered-block comments below that said otherwise were edited in place, because a Go test
+> pins Grafana's block to this document byte for byte; the prose around them is as approved. See
+> [loki-logging-as-built.md](loki-logging-as-built.md) §2e.
+>
 > Slice 3 (Grafana at `grafana.<domain>`): [usage.md](usage.md), `### Grafana`. Its section below is
 > its spec. Where the build differs from it:
 >
@@ -137,8 +144,8 @@ The service, rendered only when on:
     image: grafana/loki:3.7.7
     restart: unless-stopped
     mem_limit: 2g
-    # Only Traefik shares this network. Never preview-ingress: Loki has no auth, and every preview
-    # container sits on preview-ingress — any of them could read every stack's logs.
+    # Traefik and pstack share this network; pstack reads the query API. Never preview-ingress: Loki has
+    # no auth, and every preview container sits on preview-ingress — any could read every stack's logs.
     networks: [logs]
     command: ["-config.file=/etc/loki/config.yaml"]
     environment:
@@ -529,7 +536,7 @@ The Loki entry closes the same gap in slice 1. The Loki transcripts change in th
     restart: unless-stopped
     mem_limit: 768m                  # 13.x idles ~330Mi and OOMed under 400Mi (grafana#123017)
     # The logs network ONLY. Never preview-ingress, never a published port: anything that reaches
-    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik and Loki share it.
+    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik, Loki and pstack share it.
     networks: [logs]
     volumes:
       - grafana:/var/lib/grafana      # users, preferences, and the Drilldown plugin download
@@ -591,7 +598,7 @@ The Loki entry closes the same gap in slice 1. The Loki transcripts change in th
       - traefik.http.routers.pstack-grafana.tls.certresolver=le
       - traefik.http.routers.pstack-grafana.middlewares=pstack-grafana-auth
       # pstack, by service name, over preview-ingress, the network Traefik already reaches pstack on
-      # (the advanced UI's nginx dials the same name). pstack does not join `logs`.
+      # (the advanced UI's nginx dials the same name).
       - traefik.http.middlewares.pstack-grafana-auth.forwardauth.address=http://pstack:7878/api/auth/grafana/verify
       - traefik.http.middlewares.pstack-grafana-auth.forwardauth.trustForwardHeader=false
       # EVERY header Grafana reads: header_name plus each GF_AUTH_PROXY_HEADERS value. Traefik deletes

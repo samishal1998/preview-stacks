@@ -156,6 +156,7 @@ func TestPermissionTableIsTheSpecification(t *testing.T) {
 		// logs, source, containers, the shell, runtime, readiness
 		{"GET", "/api/deployments/pr-1/logs", auth.Viewer},
 		{"GET", "/api/deployments/pr-1/logs/stream", auth.Viewer},
+		{"GET", "/api/deployments/pr-1/logs/query", auth.Viewer},
 		{"GET", "/api/deployments/pr-1/source", auth.Viewer},
 		{"POST", "/api/deployments/pr-1/containers/app/start", auth.Developer},
 		{"POST", "/api/deployments/pr-1/containers/app/stop", auth.Developer},
@@ -270,6 +271,7 @@ var matchers = map[string]*regexp.Regexp{
 	"shareRe":         shareRe,
 	"logsRe":          logsRe,
 	"logStreamRe":     logStreamRe,
+	"logsQueryRe":     logsQueryRe,
 	"sourceRe":        sourceRe,
 	"containerRe":     containerRe,
 	"terminalRe":      terminalRe,

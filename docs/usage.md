@@ -1580,7 +1580,17 @@ the `loki` volume is left on purpose, for a later `pstack logging loki` to reuse
 plugin from the join material; see [Swarm mode](#swarm-mode).
 
 `control/loki/config.yaml` is kept on `init`, `upgrade` and `logging loki`. pstack mounts
-`control/loki` in both modes, so `pstack logging` never recreates the pstack container.
+`control/loki` in both modes.
+
+**`pstack logging loki` and `pstack logging off` recreate the pstack container** (since the release
+that added [`GET …/logs/query`](#query-loki-from-the-api)): with Loki on, pstack joins the control
+stack's `logs` network to read Loki's query API, and off takes it out again. A job running at that
+moment dies; switch when none is.
+
+**A host that already ran Loki before that release** gets the network from `pstack upgrade`, which
+re-renders the control compose (`pstack upgrade --resume` if the binary is already new).
+`pstack logging loki` does nothing there: the host is already on loki. Until then the query route
+answers 503.
 
 #### Upgrading the plugin by hand
 
@@ -1633,6 +1643,37 @@ $ curl -s -X PUT https://api.preview.example.com/api/logging/storage \
 pstack api logging get
 pstack api logging set --data '{"retentionDays":14,"chunks":{"idlePeriodMinutes":30,"maxAgeMinutes":120,"targetSizeKiB":1536,"encoding":"snappy"}}'
 ```
+
+### Query Loki from the API
+
+`GET /api/deployments/:id/logs/query` returns one deployment's lines from Loki, redacted exactly as
+`GET …/logs` redacts. `pstack api deployments logs query --id pr-123`, or `deployments.logsQuery()`
+in the client. Unlike `/logs`, it reads what Loki stored, so a stopped container's lines are there.
+
+| Parameter | Default | |
+|---|---|---|
+| `service` | every service | one compose service of this deployment |
+| `q` | — | only lines containing this text. **Developer and up.** |
+| `regex` | — | only lines matching this RE2 expression. **Developer and up.** |
+| `since` · `until` | 1h before `until` · now | a duration ago (`10m`, `2h`) or an RFC3339 time. 168h at most. |
+| `limit` | `200` | 1–2000 |
+| `direction` | `backward` | `backward` is newest first; `forward` oldest first |
+
+```json
+{ "stack": "pr-123", "service": null, "since": null, "until": null, "limit": 200, "direction": "backward", "lines": 1,
+  "entries": [{ "ts": "2026-12-03T10:00:00.123456789Z", "service": "web", "text": "listening on :3000" }] }
+```
+
+- The caller never writes LogQL. pstack selects the deployment's own services by exact
+  `service_name=<stack>-<service>` within the stack's own `compose_project` (compose) or
+  `swarm_stack` (swarm); `q` and `regex` are sent as quoted line filters.
+- Viewers and share links (`logs` view) read; `q` and `regex` answer 403 for them, because Loki
+  matches the lines before they are redacted and a match would reveal a masked value.
+- A service with its own `logging:` is not in Loki and not a valid `service`.
+- `409`: logging is off (`pstack logging loki`). `503`: docker or Loki did not answer; on a host
+  that ran Loki before this route existed, run `pstack upgrade`. `502`: Loki refused the query or
+  answered something unreadable. Loki's own error text is never returned.
+- A stack moved between compose and swarm no longer sees the lines it shipped before the move.
 
 ### Grafana
 
@@ -2706,8 +2747,8 @@ curl -s https://api.preview.example.com/api/deployments/pr-123 -H "Authorization
 ```
 
 What a link can reach, enforced before any route: `GET /api/deployments/:id` (+ `/runtime`,
-`/readiness`) with the `details` view; `GET …/logs` and `…/logs/stream` with the `logs` view; its
-own deployment only; stored variables only (a `?PR=8` from a link holder does not resolve another
+`/readiness`) with the `details` view; `GET …/logs`, `…/logs/stream` and `…/logs/query` (without
+`q`/`regex`) with the `logs` view; its own deployment only; stored variables only (a `?PR=8` from a link holder does not resolve another
 stack). Everything else answers 403. An expired or tampered token answers 401. The raw `PSTACK_TOKEN`
 is **never** accepted from a query string — only a JWT is.
 
@@ -3149,7 +3190,7 @@ that. There are four, they are **ordered**, and each one includes everything bel
 
 | Role | What it adds |
 |---|---|
-| `viewer` | **Reads.** Deployments, runtime, logs and log streams, source, readiness, jobs, specs, routing, custom routes, registries, host variables (never a secret's *value*), notifiers and their deliveries, the control stack, the swarm, node stats, terminal-session history, and the list of accounts |
+| `viewer` | **Reads.** Deployments, runtime, logs, log streams and Loki queries (`q`/`regex` are `developer`), source, readiness, jobs, specs, routing, custom routes, registries, host variables (never a secret's *value*), notifiers and their deliveries, the control stack, the swarm, node stats, terminal-session history, and the list of accounts |
 | `developer` | **Stacks.** Submit and delete deployments, `up` / `down` / `verify` / `sleep` / `wake`, start / stop / restart a container, cancel a job, mint a share link, open a container shell, write and delete named specs, create, assign and delete custom routes |
 | `maintainer` | **The host's configuration.** Host variables and secrets, private-registry logins, Traefik dynamic files, notifiers (create, edit, test, redeliver), the swarm join token, and *reading* the SSO configuration |
 | `admin` | **People.** Create, delete and re-role accounts, set someone else's password, *write* the SSO configuration, and apply a sealed config. Also the pressure and prune settings |
@@ -4162,6 +4203,7 @@ different problems with different owners.
 | `PSTACK_SSO_STATE_TTL_S` · `PSTACK_SSO_DISCOVERY_TTL_S` | `serve` | `300` · `3600` | how long a half-finished SSO sign-in is remembered, and how long a provider's discovery document and JWKS are trusted. Same audience. |
 | `PSTACK_LOKI_DIR` | `serve` | `/etc/loki` if mounted, else `<PSTACK_DATA>/control/loki` | Loki's `config.yaml` and `s3-credentials`, written by Loki settings. |
 | `PSTACK_LOKI_READY_TIMEOUT_MS` | `serve` | `300000` | how long a Loki settings apply waits for Loki to be ready. Test harness tuning; a host never needs it. |
+| `PSTACK_LOKI_URL` | `serve` | *unset: the `loki` container's address on the `logs` network, read from docker* | where `GET …/logs/query` reaches Loki. Test harness; a host never needs it. |
 | `PSTACK_LOKI_UID` | `serve` | `10001` | owner of `s3-credentials`, so Loki can read it. `0` reads as unset. |
 | `PSTACK_PORT` | `healthcheck` | `7878` | the port `pstack healthcheck` probes — the container HEALTHCHECK, exit 0 or 1 on `GET /api/health`. |
 | `PSTACK_BINARY` | `build-image` | *unset — the image installs this version from its release* | path to a `pstack` binary to copy into the control image instead, for a version that is not published yet or a host with no network at build time. |

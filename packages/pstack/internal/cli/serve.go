@@ -85,6 +85,7 @@ func Serve(o ServeOptions) *Exit {
 		RegistryDir:          registryDir,
 		Domain:               get("PSTACK_DOMAIN"),
 		MetricsURL:           get("PSTACK_TRAEFIK_METRICS"),
+		LokiURL:              get("PSTACK_LOKI_URL"), // the conformance harness's fake Loki; a host never sets it
 		ReadinessPollMs:      int64(tuning.ReadinessPollMs),
 		ReadinessTimeoutMs:   int64(tuning.ReadinessTimeoutMs),
 		ReadinessRestartLoop: int64(tuning.ReadinessRestartLoop),

@@ -61,6 +61,7 @@ describe('API: share links', () => {
       expect((await fetch(`${base}/api/deployments/pr-1/runtime${q}`)).status).not.toBe(403);
       // Logs view not granted.
       expect((await fetch(`${base}/api/deployments/pr-1/logs${q}`)).status).toBe(403);
+      expect((await fetch(`${base}/api/deployments/pr-1/logs/query${q}`)).status).toBe(403);
       // Another deployment, a write, the list, the terminal: all refused.
       expect((await fetch(`${base}/api/deployments/pr-2${q}`)).status).toBe(403);
       expect((await fetch(`${base}/api/deployments/pr-1/up${q}`, { method: 'POST' })).status).toBe(403);

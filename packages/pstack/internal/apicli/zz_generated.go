@@ -54,6 +54,7 @@ func NewCommandTree(exec oascmd.ExecOptions) []*cobra.Command {
 	group("deployments", "containers").AddCommand(NewDeploymentsContainersActCommand(exec))
 	group("deployments").AddCommand(NewDeploymentsDownCommand(exec))
 	group("deployments", "logs").AddCommand(NewDeploymentsLogsGetCommand(exec))
+	group("deployments", "logs").AddCommand(NewDeploymentsLogsQueryCommand(exec))
 	group("deployments", "readiness").AddCommand(NewDeploymentsReadinessGetCommand(exec))
 	group("deployments", "runtime").AddCommand(NewDeploymentsRuntimeGetCommand(exec))
 	group("deployments", "share").AddCommand(NewDeploymentsShareCreateCommand(exec))
@@ -899,6 +900,78 @@ func NewDeploymentsLogsGetCommand(exec oascmd.ExecOptions) *cobra.Command {
 		}
 		if cmd.Flags().Changed("timestamps") {
 			req.Query.Set("timestamps", flagTimestamps)
+		}
+		req.PathParams["id"] = flagID
+		e := exec
+		raw, _ := cmd.Flags().GetBool("json")
+		e.Raw = e.Raw || raw
+		if e.Out == nil {
+			e.Out = os.Stdout
+		}
+		return oascmd.Execute(cmd.Context(), e, req)
+	}
+	return cmd
+}
+
+// NewDeploymentsLogsQueryCommand returns the "deployments logs query"
+// command (GET /api/deployments/{id}/logs/query).
+func NewDeploymentsLogsQueryCommand(exec oascmd.ExecOptions) *cobra.Command {
+	var (
+		flagService   string
+		flagQ         string
+		flagRegex     string
+		flagSince     string
+		flagUntil     string
+		flagLimit     int64
+		flagDirection string
+		flagID        string
+	)
+	cmd := &cobra.Command{
+		Use:   "query",
+		Short: "A deployment's lines from Loki, redacted. Needs --logging loki.",
+	}
+	cmd.Flags().StringVar(&flagService, "service", "", "One service instead of all.")
+	cmd.Flags().StringVar(&flagQ, "q", "", "Only lines containing this text. Developer and up.")
+	cmd.Flags().StringVar(&flagRegex, "regex", "", "Only lines matching this RE2 expression. Developer and up.")
+	cmd.Flags().StringVar(&flagSince, "since", "", "Start of the window: a duration ago (10m, 2h) or an RFC3339 time. Default: 1h before until.")
+	cmd.Flags().StringVar(&flagUntil, "until", "", "End of the window, in the same forms. Default: now. The window is 168h at most.")
+	cmd.Flags().Int64Var(&flagLimit, "limit", 0, "How many lines")
+	cmd.Flags().StringVar(&flagDirection, "direction", "", "backward (default) is newest first. (one of: backward, forward)")
+	cmd.Flags().StringVar(&flagID, "id", "", "The registry id, e.g. `pr-123`.")
+	cmd.Flags().Bool("json", false, "print the raw JSON response")
+	_ = cmd.MarkFlagRequired("id")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("direction") {
+			if err := oascmd.ValidateEnum("direction", []string{"backward", "forward"}, flagDirection); err != nil {
+				return err
+			}
+		}
+		req := oascmd.Request{
+			Method:     "GET",
+			Path:       "/api/deployments/{id}/logs/query",
+			PathParams: map[string]string{},
+			Query:      url.Values{},
+		}
+		if cmd.Flags().Changed("service") {
+			req.Query.Set("service", flagService)
+		}
+		if cmd.Flags().Changed("q") {
+			req.Query.Set("q", flagQ)
+		}
+		if cmd.Flags().Changed("regex") {
+			req.Query.Set("regex", flagRegex)
+		}
+		if cmd.Flags().Changed("since") {
+			req.Query.Set("since", flagSince)
+		}
+		if cmd.Flags().Changed("until") {
+			req.Query.Set("until", flagUntil)
+		}
+		if cmd.Flags().Changed("limit") {
+			req.Query.Set("limit", strconv.FormatInt(flagLimit, 10))
+		}
+		if cmd.Flags().Changed("direction") {
+			req.Query.Set("direction", flagDirection)
 		}
 		req.PathParams["id"] = flagID
 		e := exec

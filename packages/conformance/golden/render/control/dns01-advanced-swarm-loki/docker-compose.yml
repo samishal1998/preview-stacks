@@ -131,7 +131,7 @@ services:
       options:
         max-size: 50m
         max-file: "3"
-    networks: [preview-ingress, preview-shared]
+    networks: [preview-ingress, preview-shared, logs]
     # Overrides the image's non-root default, on purpose. The socket below is mounted read-write,
     # which is root-equivalent on this host no matter which uid holds it — so a non-root container
     # user buys no boundary here, while costing two real failure modes: the socket's group id
@@ -274,8 +274,8 @@ services:
       options:
         max-size: 50m
         max-file: "3"
-    # Only Traefik shares this network. Never preview-ingress: Loki has no auth, and every preview
-    # container sits on preview-ingress — any of them could read every stack's logs.
+    # Traefik and pstack share this network; pstack reads the query API. Never preview-ingress: Loki has
+    # no auth, and every preview container sits on preview-ingress — any could read every stack's logs.
     networks: [logs]
     command: ["-config.file=/etc/loki/config.yaml"]
     environment:
@@ -315,7 +315,7 @@ services:
         max-size: 50m
         max-file: "3"
     # The logs network ONLY. Never preview-ingress, never a published port: anything that reaches
-    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik and Loki share it.
+    # :3000 directly can send X-WEBAUTH-USER and be anyone. Only Traefik, Loki and pstack share it.
     networks: [logs]
     volumes:
       - grafana:/var/lib/grafana      # users, preferences, and the Drilldown plugin download
@@ -376,7 +376,7 @@ services:
       - traefik.http.routers.pstack-grafana.tls=true
       - traefik.http.routers.pstack-grafana.middlewares=pstack-grafana-auth
       # pstack, by service name, over preview-ingress, the network Traefik already reaches pstack on
-      # (the advanced UI's nginx dials the same name). pstack does not join `logs`.
+      # (the advanced UI's nginx dials the same name).
       - traefik.http.middlewares.pstack-grafana-auth.forwardauth.address=http://pstack:7878/api/auth/grafana/verify
       - traefik.http.middlewares.pstack-grafana-auth.forwardauth.trustForwardHeader=false
       # EVERY header Grafana reads: header_name plus each GF_AUTH_PROXY_HEADERS value. Traefik deletes

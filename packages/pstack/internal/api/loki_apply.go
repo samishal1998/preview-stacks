@@ -386,8 +386,8 @@ func (a *lokiApply) run(ctx context.Context) stack.Outcome {
 }
 
 // ready polls Loki's own health check every lokiPoll until it answers or LokiReadyTimeoutMs has
-// passed. exec is the only way to ask, because pstack is not on the logs network. It uses the wall
-// clock, never lokiNow.
+// passed. Asked by exec: it is Loki's own check, and it works on a host whose pstack is not yet on
+// the logs network. It uses the wall clock, never lokiNow.
 func (a *lokiApply) ready(post exec.Runner) bool {
 	cmd := "docker exec " + compose.Shq(a.container.ID) + " /usr/bin/loki -health"
 	deadline := time.Now().Add(time.Duration(a.s.opts.LokiReadyTimeoutMs) * time.Millisecond)

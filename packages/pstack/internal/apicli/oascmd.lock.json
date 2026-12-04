@@ -1,7 +1,7 @@
 {
   "lockVersion": 1,
   "generatorVersion": "oascmd-gen/1",
-  "specDigest": "a636749591a757bcac38a398882eb7c01abb3a32b2031ac594655fe44f349376",
+  "specDigest": "8003dc70c2fc518dfda52a19ce853fb2ad82e3d9d0620066b1e5fd40e92e3f13",
   "operations": {
     "actOnContainer": {
       "operationId": "actOnContainer",
@@ -1615,6 +1615,71 @@
         "name": "wildcard-set"
       },
       "digest": "29a1cccbc8e039c0"
+    },
+    "queryDeploymentLogs": {
+      "operationId": "queryDeploymentLogs",
+      "method": "GET",
+      "path": "/api/deployments/{id}/logs/query",
+      "command": "deployments logs query",
+      "funcName": "NewDeploymentsLogsQueryCommand",
+      "summary": "A deployment's lines from Loki, redacted. Needs --logging loki.",
+      "flags": [
+        {
+          "name": "direction",
+          "source": "query",
+          "type": "string",
+          "enum": [
+            "backward",
+            "forward"
+          ],
+          "description": "backward (default) is newest first."
+        },
+        {
+          "name": "id",
+          "source": "path",
+          "type": "string",
+          "required": true,
+          "description": "The registry id, e.g. `pr-123`."
+        },
+        {
+          "name": "limit",
+          "source": "query",
+          "type": "int",
+          "description": "How many lines"
+        },
+        {
+          "name": "q",
+          "source": "query",
+          "type": "string",
+          "description": "Only lines containing this text. Developer and up."
+        },
+        {
+          "name": "regex",
+          "source": "query",
+          "type": "string",
+          "description": "Only lines matching this RE2 expression. Developer and up."
+        },
+        {
+          "name": "service",
+          "source": "query",
+          "type": "string",
+          "description": "One service instead of all."
+        },
+        {
+          "name": "since",
+          "source": "query",
+          "type": "string",
+          "description": "Start of the window: a duration ago (10m, 2h) or an RFC3339 time. Default: 1h before until."
+        },
+        {
+          "name": "until",
+          "source": "query",
+          "type": "string",
+          "description": "End of the window, in the same forms. Default: now. The window is 168h at most."
+        }
+      ],
+      "ext": {},
+      "digest": "58f366279a7d93a1"
     },
     "redeliverNotifierDelivery": {
       "operationId": "redeliverNotifierDelivery",

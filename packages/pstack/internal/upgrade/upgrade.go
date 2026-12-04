@@ -494,6 +494,10 @@ type SwitchLoggingOptions struct {
 // containers' logs. One step: Loki is a pulled image, nothing to build. Returns changed=false and no
 // steps for a no-op.
 //
+// Either direction recreates the pstack container: LokiWiring puts it on the `logs` network with
+// Loki on, so its service block differs. A job in flight dies with it. A host already on loki gets
+// that network from `pstack upgrade`, never from here (same mode: nothing to do).
+//
 // Off does not reach running containers. Their driver is fixed when they are created, so each keeps
 // pushing (now a 404, dropped without retry) until it is recreated; the closing line says how many.
 //

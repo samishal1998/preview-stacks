@@ -224,3 +224,50 @@ func TestControlUIReadsTheHearthLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestLokiQueryIP(t *testing.T) {
+	loki := func(nets string) string {
+		return `[{"Id":"l1","Name":"/pstack-control-loki-1","Config":{"Labels":{"com.docker.compose.service":"loki"}},"NetworkSettings":{"Networks":{` + nets + `}}}]`
+	}
+	ok := exec.Result{OK: true, Stdout: "l1\n"}
+
+	t.Run("the address on the control logs network", func(t *testing.T) {
+		// negative control: read Networks["logs"] instead of ControlProject+"_logs" — the IP reads "".
+		ip, found, reachable := LokiQueryIP(lokiHost(ok, loki(`"other":{"IPAddress":"10.0.9.9"},"pstack-control_logs":{"IPAddress":"172.20.0.3"}`)))
+		if ip != "172.20.0.3" || !found || !reachable {
+			t.Errorf("got %q %v %v", ip, found, reachable)
+		}
+	})
+
+	t.Run("found, but stopped or off the network, has no address", func(t *testing.T) {
+		// negative control: return found=false when the IP is empty — a stopped Loki reads as logging off.
+		for _, nets := range []string{`"pstack-control_logs":{"IPAddress":""}`, `"other":{"IPAddress":"10.0.9.9"}`, ``} {
+			if ip, found, reachable := LokiQueryIP(lokiHost(ok, loki(nets))); ip != "" || !found || !reachable {
+				t.Errorf("%s: got %q %v %v", nets, ip, found, reachable)
+			}
+		}
+	})
+
+	t.Run("no loki container is logging off", func(t *testing.T) {
+		// negative control: drop the `com.docker.compose.service == "loki"` check — traefik's address is Loki's.
+		traefik := `[{"Id":"t1","Config":{"Labels":{"com.docker.compose.service":"traefik"}},"NetworkSettings":{"Networks":{"pstack-control_logs":{"IPAddress":"172.20.0.2"}}}}]`
+		if ip, found, reachable := LokiQueryIP(lokiHost(exec.Result{OK: true, Stdout: "t1\n"}, traefik)); ip != "" || found || !reachable {
+			t.Errorf("got %q %v %v", ip, found, reachable)
+		}
+	})
+
+	t.Run("a container that only carries the labels is not Loki", func(t *testing.T) {
+		// negative control: drop the Name check — the impostor's address is Loki's.
+		fake := `[{"Id":"l1","Name":"/pr-1_loki.1.abc","Config":{"Labels":{"com.docker.compose.service":"loki"}},"NetworkSettings":{"Networks":{"pstack-control_logs":{"IPAddress":"172.20.0.66"}}}}]`
+		if ip, found, reachable := LokiQueryIP(lokiHost(ok, fake)); ip != "" || found || !reachable {
+			t.Errorf("got %q %v %v", ip, found, reachable)
+		}
+	})
+
+	t.Run("docker not answering is not logging off", func(t *testing.T) {
+		// negative control: return reachable=true when idsByLabel fails — the route answers 409, not 503.
+		if ip, found, reachable := LokiQueryIP(lokiHost(exec.Result{OK: false, Code: 1, Stderr: "Cannot connect"}, loki(``))); ip != "" || found || reachable {
+			t.Errorf("got %q %v %v", ip, found, reachable)
+		}
+	})
+}
